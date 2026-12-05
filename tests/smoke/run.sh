@@ -16,6 +16,14 @@ cp "$here"/fixtures/{vendas.csv,eua.csv,tipos.parquet,planilha.xlsx} "$work"
 sqlite3 "$work/banco.db" < "$here/fixtures/banco.sql"
 # Windows-1252, the way Excel's plain "CSV" saves it (kept out of git as bytes)
 printf 'cidade;valor\nS\xe3o Paulo;1,5\nA\xe7ail\xe2ndia;2\n' > "$work/ansi.csv"
+# where the header is and what separates the fields: an empty line on top (a
+# user's export; the separator fell to ',' and every row came as one field),
+# Excel's sep= line, and commas inside header names
+printf '\r\n"cidade";"uf";"id"\r\n"Itaituba";"PA";1110473553\r\n"Belém";"PA";22\r\n' > "$work/vazia.csv"
+printf 'sep=;\n"produto";"valor"\n"Café";32,9\n"Açaí";10,5\n' > "$work/excel_sep.csv"
+printf '"nome, sobrenome, apelido";"idade"\n"Ana";30\n"Bia";25\n' > "$work/virgulas.csv"
+# a row the parser can't read: the error in one line, with the separator used
+printf '"a";"b"\n"x";"y"\n"z"z;1\n' > "$work/quebrado.csv"
 # the format comes from the bytes, not the name
 cp "$work/vendas.csv" "$work/sem_extensao"
 cp "$work/banco.db" "$work/dados.csv"
@@ -51,6 +59,10 @@ run() {
     run head vendas.csv
     run head eua.csv
     run head ansi.csv
+    run head vazia.csv
+    run schema excel_sep.csv
+    run head virgulas.csv
+    run head quebrado.csv
     run head tipos.parquet -n 3
     run head banco.db -n 2
     run column banco.db data -n 3
