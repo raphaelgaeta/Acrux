@@ -17,8 +17,10 @@ dotnet run --project src/Acrux.Cli -- head arquivo.parquet -n 10   # CLI
 
 O CLI tem os comandos `schema` (nome e tipo do Polars de cada coluna, uma
 por linha), `columns`, `head [-n N]`, `rows [--where col=valor]...`, `type`,
-`values <arquivo> <coluna> [--where col=valor]... [-n N]` (valores
-distintos, ordenados; padrão: 100), `column <arquivo> <nome> [-n N]`
+`values <arquivo> <coluna> [--where col=valor]... [--contains texto] [-n N]`
+(valores distintos, ordenados; padrão: 100; o `--contains` é a busca do
+filtro da janela: os que contêm o texto, sem diferenciar maiúsculas, da
+coluna inteira), `column <arquivo> <nome> [-n N]`
 (padrão: 10 linhas; num `.db`, procura a coluna em todas as tabelas) e
 `filter <arquivo> <coluna> --last <período>
 [-n N]` (no espírito do `journalctl --since`: unidades do systemd, como
@@ -50,7 +52,7 @@ sai com código 2. `acrux version` diz qual commit está
 instalado (ver "Deploy de teste do CLI" abaixo).
 
 Três projetos sob `src/`, agregados pelo `Acrux.sln` da raiz: `Acrux.Core`
-(net10.0, sem UI — `ColumnCache`, `DataFrameProvider`, `FilterEngine`,
+(net10.0, sem UI — `ColumnCache`, `DataFrameProvider`, `FilterChoice`, `FilterEngine`,
 `MemoryBudget`, `NativeHeap`, `PlanOrder`, `PolarsTableAdapter`, `ScriptHost`,
 `Session`, `SystemMemory`, `TextDates`, `TimeFilter`), `Acrux.Avalonia`
 (net10.0, o app de janela, com `AssemblyName` `Acrux`: o executável é o
@@ -1020,6 +1022,29 @@ Fluxo de filtro: o botão do cabeçalho (ou Alt+↓) → `Session.ValuesAsync` �
 10.000`) → `FilterDropdown` → `Session.SetFilter` e `ApplyFiltersAsync` →
 `GetVisibleRowsAsync` (máscara booleana varrida em C#) → `Session.Rows`, que
 a grade só troca (`TableGrid.SetRows`).
+**A lista cortada no teto** (correção aprovada em 2026-12-05, a partir de um
+relato do dono): a busca do dropdown filtrava só os 10.000 valores
+carregados, e um valor depois deles, na ordem alfabética, parecia não existir
+na coluna. E o OK numa lista cortada guardava "só os marcados": desmarcar um
+valor escondia todos os que passavam do teto. Agora:
+- **a busca numa lista cortada vai ao arquivo** (`ValuesAsync` com
+  `contains`: o texto da coluna em minúsculas, `Str.Contains` literal, até
+  10.000 resultados), 250 ms depois que a digitação para, cancelando a
+  anterior. Numa lista completa ela continua local e instantânea;
+- **as marcações ficam no `FilterChoice`** (Core, sem tela): a base (o
+  filtro anterior, ou o último "Check all"/"Uncheck all" sem busca, que vale
+  também para o que não aparece) e o que o usuário mudou, guardado entre uma
+  busca e outra;
+- **o `ColumnFilter` ganhou o `Exclude`**: "todo valor, menos esses". O OK
+  numa lista cortada sem filtro anterior gera esse modo; depois de "Uncheck
+  all", "só os marcados", como antes. Um filtro reaberto mantém o modo dele,
+  e a lista completa sem filtro anterior gera "só os marcados", como sempre.
+  O status diz o que acontece com os valores fora da lista;
+- conferido com um parquet de 30 mil valores distintos e nulos: 20 casos no
+  `FilterChoice` e no `BuildPredicate`, contados no Polars, e 11 no próprio
+  `FilterDropdown`, montado no Avalonia headless (a busca, a digitação
+  rápida, "Uncheck all" + busca + marcar, reabrir). O teste na janela, com
+  o `c006_str12k` do arquivo de 5M (12.000 valores), é do dono.
 **Toda consulta do `FilterEngine` recebe o filtro pronto, como `Expr?`**
 (desde 2026-11-09): quem chama monta com `BuildPredicate` (valores por
 coluna), `TimeFilter.Between` (tempo), ou os dois unidos por `&`. A
@@ -1072,6 +1097,7 @@ o `Describe` lê a mensagem na cultura invariante.
 |---|---|
 | `src/Acrux.Core/DataFrameProvider.cs` | Detecção de formato pelo conteúdo, conversão para parquet, leitura via LazyFrame |
 | `src/Acrux.Core/FilterEngine.cs` | Filtros via Polars (distintos, máscara e contagem), todos recebendo o filtro como `Expr` |
+| `src/Acrux.Core/FilterChoice.cs` | As marcações do filtro de uma coluna, sem tela: o que o usuário mudou sobre a base, e o filtro que o OK aplica ("só esses" ou "todos, menos esses") |
 | `src/Acrux.Core/ColumnCache.cs` | As colunas de uma tabela (o arquivo ou o resultado de um script), lidas quando chegam à tela |
 | `src/Acrux.Core/MemoryBudget.cs` | O teto que os caches dividem: metade da memória livre, eles incluídos |
 | `src/Acrux.Core/PlanOrder.cs` | Lê o plano do Polars e diz se as linhas saem na mesma ordem a cada execução |
@@ -1088,7 +1114,7 @@ o `Describe` lê a mensagem na cultura invariante.
 | `src/Acrux.Avalonia/TerminalPanel.cs` | O terminal C#: o histórico, o código, Ctrl+Enter (ouvido no tunnel: a caixa de várias linhas trata o Enter), o limite de 1M linhas e "Undo step" |
 | `src/Acrux.Avalonia/Program.cs` | Entrada do app: as arenas do glibc, a limpeza de temporários órfãos, o arquivo recebido como argumento (duplo clique, "Abrir com") e `Environment.Exit(0)` |
 | `src/Acrux.Avalonia/MainWindow.cs` | A janela do app: abrir arquivo, a barra com a memória, a grade, o terminal, a costura dos filtros |
-| `src/Acrux.Avalonia/FilterDropdown.cs` | O filtro do cabeçalho, como dropdown: os valores da coluna, a busca, "(Blanks)", o aviso de lista cortada |
+| `src/Acrux.Avalonia/FilterDropdown.cs` | O filtro do cabeçalho, como dropdown: os valores da coluna, a busca (no arquivo, numa lista cortada), "(Blanks)", o aviso de lista cortada |
 | `src/Acrux.Avalonia/ColumnChoice.cs` | O diálogo do botão "Columns": quais colunas a grade mostra |
 | `src/Acrux.Avalonia/TableChoice.cs` | Qual aba do xlsx ou tabela do SQLite abrir, quando há mais de uma |
 | `src/Acrux.Avalonia/Grid/TableGrid.cs` | A grade desenhada: nada por linha, rolagem em linhas, teclas do `DataGridView`, seleção calma, números de linha, faixa da célula atual, largura pelo conteúdo, Ctrl+C |
@@ -1310,6 +1336,11 @@ o `Describe` lê a mensagem na cultura invariante.
   valores: com `Limit(cap + 1)`, uma coluna com nulos e mais valores que o
   teto dizia que não fora cortada (achado em 2026-11-09). Por isso
   `Limit(cap + 2)`; o smoke test cobre (`values tipos.parquet i8 -n 1`).
+- **`!IsIn` de uma lista vazia é verdadeiro para os nulos** (probe, 1.0.1),
+  enquanto com uma lista cheia o nulo dá nulo e sai do filtro: o Polars
+  parece trocar o `IsIn([])` por um `false` constante. O modo `Exclude` do
+  `BuildPredicate` exige o `IsNotNull()` por isso; sem ele, desmarcar só o
+  "(Blanks)" numa lista cortada não tiraria nenhum nulo.
 - `WithRowIndex`/`ArgWhere` **agora existem** (índices como `UInt32Array`,
   validados) e poderiam substituir a varredura de máscara booleana no
   `FilterEngine` — mudança de desenho, requer aval do dono.

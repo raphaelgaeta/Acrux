@@ -148,11 +148,13 @@ public sealed class Session : IDisposable
     /// <summary>
     /// A column's values for its filter list, its own filter left out, as in
     /// Excel: the list shows what the other filters let through. Capped at
-    /// <see cref="FilterEngine.DistinctCap"/>.
+    /// <see cref="FilterEngine.DistinctCap"/>; with <paramref name="contains"/>,
+    /// only the values holding that text, from the whole column.
     /// </summary>
-    public Task<(string[] Values, bool HasBlanks, bool Capped)> ValuesAsync(string column, CancellationToken cancellationToken = default) =>
+    public Task<(string[] Values, bool HasBlanks, bool Capped)> ValuesAsync(
+        string column, string? contains = null, CancellationToken cancellationToken = default) =>
         FilterEngine.GetDistinctValuesAsync(ParquetPath, column, FilterEngine.BuildPredicate(_filters, except: column),
-            cancellationToken: cancellationToken);
+            contains: contains, cancellationToken: cancellationToken);
 
     /// <summary>Sets a column's filter, or removes it with null. The rows follow on <see cref="ApplyFiltersAsync"/>.</summary>
     public void SetFilter(string column, ColumnFilter? filter)

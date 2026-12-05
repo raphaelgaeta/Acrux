@@ -7,9 +7,16 @@ namespace Acrux;
 
 /// <summary>
 /// One column's filter, Excel-style: the values kept, as text, and whether
-/// blank (null) cells are kept too.
+/// blank (null) cells are kept too. With <paramref name="Exclude"/>, the
+/// values are the ones left out and every other value is kept: a list cut at
+/// <see cref="FilterEngine.DistinctCap"/> can't name the values past it
+/// (<see cref="FilterChoice"/>).
 /// </summary>
-public sealed record ColumnFilter(IReadOnlySet<string> Values, bool IncludeBlanks);
+public sealed record ColumnFilter(IReadOnlySet<string> Values, bool IncludeBlanks, bool Exclude = false)
+{
+    /// <summary>Whether a value (not null) passes.</summary>
+    public bool Keeps(string value) => Values.Contains(value) != Exclude;
+}
 
 /// <summary>
 /// Filter queries over the parquet file via LazyFrame. Rescans use projection
@@ -29,16 +36,26 @@ public static class FilterEngine
     /// at most <paramref name="limit"/> of them. Excel's "the column's own
     /// filter doesn't narrow its list" is the caller's choice: build
     /// <paramref name="where"/> with BuildPredicate(filters, except: column).
+    /// With <paramref name="contains"/>, only the values holding that text,
+    /// as is (no pattern) and ignoring case: the dropdown's search, which on a
+    /// list cut at the limit must look past it. With it, the null is left out.
     /// </summary>
     public static async Task<(string[] Values, bool HasBlanks, bool Capped)> GetDistinctValuesAsync(
         string parquetPath,
         string column,
         Expr? where = null,
         int limit = DistinctCap,
+        string? contains = null,
         CancellationToken cancellationToken = default)
     {
         return await Task.Run(() =>
         {
+            if (!string.IsNullOrEmpty(contains))
+            {
+                // both sides in lower case: Polars' contains has no case option (probe, 1.0.1: accents and . ( ) as text)
+                var search = Col(column).Cast(DataType.String).Str.ToLowercase().Str.Contains(contains.ToLowerInvariant(), literal: true);
+                where = where is null ? search : where & search;
+            }
             using var rows = Scan(parquetPath, where);
 
             // +2 past the limit: one slot for the null, which sorts first,
@@ -139,9 +156,10 @@ public static class FilterEngine
 
     /// <summary>
     /// AND across the filtered columns, skipping <paramref name="except"/>;
-    /// within a column, its values OR blank when "(Blanks)" is kept. Values
-    /// are matched as text, the way <see cref="GetDistinctValuesAsync"/> lists
-    /// them. Null when nothing is left to filter.
+    /// within a column, its values (or every value but them, with
+    /// <see cref="ColumnFilter.Exclude"/>) OR blank when "(Blanks)" is kept.
+    /// Values are matched as text, the way <see cref="GetDistinctValuesAsync"/>
+    /// lists them. Null when nothing is left to filter.
     /// </summary>
     public static Expr? BuildPredicate(IReadOnlyDictionary<string, ColumnFilter> filters, string? except = null)
     {
@@ -151,7 +169,12 @@ public static class FilterEngine
             if (column == except)
                 continue;
 
-            var cond = Col(column).Cast(DataType.String).IsIn(filter.Values);
+            var text = Col(column).Cast(DataType.String);
+            var cond = filter.Exclude
+                // the IsNotNull is not redundant: !IsIn of an empty list is true for nulls too,
+                // where a list with values gives null and drops them (probe, 1.0.1)
+                ? Col(column).IsNotNull() & !text.IsIn(filter.Values)
+                : text.IsIn(filter.Values);
             if (filter.IncludeBlanks)
                 cond |= Col(column).IsNull();
 
