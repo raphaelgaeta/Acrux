@@ -75,32 +75,42 @@ public static class DataFrameProvider
             var utf8Csv = IsValidUtf8(path) ? path : TranscodeToUtf8(path, tempDir);
             try
             {
-                var separator = DetectCsvSeparator(utf8Csv);
-                var decimalComma = DetectDecimalComma(utf8Csv, separator);
+                var layout = SniffCsv(utf8Csv);
+                var (separator, skipRows) = (layout.Separator, layout.SkipRows);
+                var decimalComma = DetectDecimalComma(layout.DataLines, separator);
                 var baseName = Path.GetFileNameWithoutExtension(path);
                 string parquet;
                 try
                 {
-                    parquet = ConvertCsv(utf8Csv, separator, decimalComma, InferSchemaRows, tempDir, baseName);
-                }
-                catch (Exception ex) when (
-                    ex.Message.Contains("could not parse") ||
-                    ex.Message.Contains("invalid primitive value"))
-                {
-                    // The sample got a type wrong (e.g. an int column that turns
-                    // float later) — retry with a much larger sample. The failed
-                    // value comes in the message: if it contradicts the chosen
-                    // decimal convention (e.g. `8.1` with decimalComma on), flip
-                    // it — otherwise the column would silently become a string.
-                    var offender = System.Text.RegularExpressions.Regex
-                        .Match(ex.Message, "could not parse `\"?([^`\"]+)\"?`").Groups[1].Value;
-                    if (decimalComma && System.Text.RegularExpressions.Regex.IsMatch(offender, @"^-?\d+\.\d+$"))
-                        decimalComma = false;
-                    else if (!decimalComma && System.Text.RegularExpressions.Regex.IsMatch(offender, @"^-?\d+,\d+$"))
-                        decimalComma = true;
+                    try
+                    {
+                        parquet = ConvertCsv(utf8Csv, separator, skipRows, decimalComma, InferSchemaRows, tempDir, baseName);
+                    }
+                    catch (Exception ex) when (
+                        (ex.Message.Contains("could not parse") || ex.Message.Contains("invalid primitive value"))
+                        && !ex.Message.Contains("invalid csv file"))   // a broken row: a bigger sample won't mend it
+                    {
+                        // The sample got a type wrong (e.g. an int column that turns
+                        // float later) — retry with a much larger sample. The failed
+                        // value comes in the message: if it contradicts the chosen
+                        // decimal convention (e.g. `8.1` with decimalComma on), flip
+                        // it — otherwise the column would silently become a string.
+                        var offender = System.Text.RegularExpressions.Regex
+                            .Match(ex.Message, "could not parse `\"?([^`\"]+)\"?`").Groups[1].Value;
+                        if (decimalComma && System.Text.RegularExpressions.Regex.IsMatch(offender, @"^-?\d+\.\d+$"))
+                            decimalComma = false;
+                        else if (!decimalComma && System.Text.RegularExpressions.Regex.IsMatch(offender, @"^-?\d+,\d+$"))
+                            decimalComma = true;
 
-                    progress?.Report("Refining CSV types (larger sample)...");
-                    parquet = ConvertCsv(utf8Csv, separator, decimalComma, InferSchemaRowsRetry, tempDir, baseName);
+                        progress?.Report("Refining CSV types (larger sample)...");
+                        parquet = ConvertCsv(utf8Csv, separator, skipRows, decimalComma, InferSchemaRowsRetry, tempDir, baseName);
+                    }
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    // which separator was used says most about a CSV that won't read
+                    throw new InvalidDataException(
+                        $"Reading as CSV separated by {SeparatorName(separator)}: {PolarsErrors.Brief(ex)}", ex);
                 }
 
                 // dates arrive as text (ScanCsv's tryParseDates is off: it guesses day/month)
@@ -493,7 +503,7 @@ public static class DataFrameProvider
     }
 
     private static string ConvertCsv(
-        string utf8Csv, char separator, bool decimalComma, ulong inferRows, string tempDir, string baseName)
+        string utf8Csv, char separator, ulong skipRows, bool decimalComma, ulong inferRows, string tempDir, string baseName)
     {
         var temp = Path.Combine(tempDir, $"{baseName}_pid{Environment.ProcessId}_{Guid.NewGuid():N}.parquet");
         try
@@ -502,7 +512,7 @@ public static class DataFrameProvider
             // so a US file turned January 2 into February 1 silently (tested).
             // TextDates converts dates afterwards, only when unambiguous.
             using var lf = LazyFrame.ScanCsv(
-                utf8Csv, separator: separator, decimalComma: decimalComma,
+                utf8Csv, separator: separator, skipRows: skipRows, decimalComma: decimalComma,
                 tryParseDates: false, inferSchemaLength: inferRows);
             lf.SinkParquet(temp);
             return temp;
@@ -516,36 +526,110 @@ public static class DataFrameProvider
         }
     }
 
+    /// <summary>How a CSV is laid out, from its first lines.</summary>
+    /// <param name="Separator">What separates the fields.</param>
+    /// <param name="SkipRows">The lines before the header that Polars must be told to skip.</param>
+    /// <param name="DataLines">The first lines after the header, blank ones left out.</param>
+    private readonly record struct CsvLayout(char Separator, ulong SkipRows, string[] DataLines);
+
+    private static readonly char[] CsvSeparators = [';', ',', '\t'];
+
     /// <summary>
-    /// Heuristic: the separator with the most hits on the header line. The
-    /// header is the cleanest line in the file — data fields may contain
-    /// separators inside quotes.
+    /// Finds the header and the separator. Lines are split on \n, as Polars
+    /// splits them.
+    /// - Empty lines at the top: Polars skips them itself (probe, 1.0.1), so
+    ///   they are not in <see cref="CsvLayout.SkipRows"/>. Until 2026-12 the
+    ///   separator was counted on the first line: empty there, it fell to ',',
+    ///   and a file separated by ';' was read as one column ("Field … is not
+    ///   properly escaped", from a user's file).
+    /// - Excel's "sep=;" line names the separator; it and any line of spaces
+    ///   are skipped (Polars takes a line of spaces for the header).
+    /// - Otherwise, the candidate that splits the header and the lines after
+    ///   it, outside quotes, into the same number of fields, more than one:
+    ///   commas inside header names don't sway it.
     /// </summary>
-    private static char DetectCsvSeparator(string path)
+    private static CsvLayout SniffCsv(string path)
     {
-        var header = File.ReadLines(path).FirstOrDefault() ?? "";
-        var best = new[] { ';', ',', '\t' }
-            .Select(c => (Sep: c, Count: header.Count(ch => ch == c)))
-            .OrderByDescending(t => t.Count)
-            .First();
-        return best.Count > 0 ? best.Sep : ',';
+        var lines = FirstLines(path);
+        int i = 0;
+        while (i < lines.Count && lines[i].Length == 0)
+            i++;
+        int polarsSkips = i;
+        char? named = null;
+        for (; i < lines.Count; i++)
+        {
+            var line = lines[i].Trim();
+            if (line.Length == 5 && named is null && line.StartsWith("sep=", StringComparison.OrdinalIgnoreCase))
+                named = line[4];
+            else if (line.Length > 0)
+                break;
+        }
+        string header = i < lines.Count ? lines[i] : "";
+        var data = lines.Skip(i + 1).Where(l => l.Trim().Length > 0).Take(200).ToArray();
+        return new(named ?? PickSeparator(header, data), (ulong)(i - polarsSkips), data);
     }
+
+    /// <summary>The separator whose field count on the header the most of the next 20 lines repeat; ties go to more fields.</summary>
+    private static char PickSeparator(string header, string[] data)
+    {
+        char best = ',';
+        int bestScore = -1, bestFields = 1;
+        foreach (var separator in CsvSeparators)
+        {
+            int fields = CountFields(header, separator);
+            if (fields < 2)
+                continue;
+            int score = data.Take(20).Count(line => CountFields(line, separator) == fields);
+            if (score > bestScore || (score == bestScore && fields > bestFields))
+                (best, bestScore, bestFields) = (separator, score, fields);
+        }
+        return best;
+    }
+
+    /// <summary>Fields on one line, separators inside quotes left out (a doubled quote toggles twice).</summary>
+    private static int CountFields(string line, char separator)
+    {
+        int fields = 1;
+        bool quoted = false;
+        foreach (var c in line)
+        {
+            if (c == '"')
+                quoted = !quoted;
+            else if (c == separator && !quoted)
+                fields++;
+        }
+        return fields;
+    }
+
+    /// <summary>The first lines of the file, up to 1 MB of text, split on \n with the \r of \r\n dropped.</summary>
+    private static List<string> FirstLines(string path)
+    {
+        using var reader = new StreamReader(path, System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        var buffer = new char[1 << 20];
+        int read = reader.ReadBlock(buffer, 0, buffer.Length);
+        var lines = new string(buffer, 0, read).Split('\n').Select(l => l.TrimEnd('\r')).ToList();
+        if (read == buffer.Length && lines.Count > 1)
+            lines.RemoveAt(lines.Count - 1);   // cut by the buffer
+        return lines;
+    }
+
+    private static string SeparatorName(char separator) => separator == '\t' ? "tabs" : $"'{separator}'";
 
     /// <summary>
     /// Sniffs the decimal convention from the data (don't infer it from the
     /// separator: `;` files with dot decimals exist — and with the wrong
     /// decimalComma the column becomes a string SILENTLY). Counts "12,34" vs
-    /// "12.34" fields over ~200 lines; majority wins, ties fall back to the
+    /// "12.34" fields over the sampled lines; majority wins, ties fall back to the
     /// separator convention (`;` → comma). A `,` separator can't carry unquoted
     /// decimal commas → always false.
     /// </summary>
-    private static bool DetectDecimalComma(string path, char separator)
+    private static bool DetectDecimalComma(string[] dataLines, char separator)
     {
         if (separator == ',')
             return false;
 
         int comma = 0, dot = 0;
-        foreach (var line in File.ReadLines(path).Skip(1).Take(200))
+        foreach (var line in dataLines)
         {
             foreach (var field in line.Split(separator))
             {

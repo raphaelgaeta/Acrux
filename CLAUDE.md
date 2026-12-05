@@ -915,7 +915,8 @@ temporário por leitura tipada para Arrow + `FromArrow` + `WriteParquet`
 armadilha de tipagem abaixo) → CSV é convertido **uma única vez**
 para parquet temporário (`DataFrameProvider.EnsureParquetAsync`: valida UTF-8
 por amostra e transcodifica cp1252/UTF-16 se preciso — ver armadilha abaixo —,
-detecção de separador na 1ª linha, `decimalComma` quando `;`, `ScanCsv` →
+o cabeçalho e o separador pelo `SniffCsv` (ver armadilha abaixo),
+`decimalComma` farejado nos dados, `ScanCsv` →
 `SinkParquet` streaming com `tryParseDates` **desligado**, e depois
 `TextDates.ConvertParquet` reconhece as datas em texto; temp em
 `%TEMP%\Acrux` ou `/tmp/Acrux`, apagado na troca/fechamento pela `Session`) —
@@ -1409,6 +1410,36 @@ o `Describe` lê a mensagem na cultura invariante.
   mensagem. Formato conferido na 1.0.1 com `select`, `filter` e `group_by`
   de coluna inexistente e com texto + número. Erro sem plano (um `Cast`
   impossível, por exemplo) sai igual.
+- **Erro de leitura de CSV traz dicas do Python** (`infer_schema_length`,
+  `schema_overrides`, `null_values`, que o Acrux não tem) entre a primeira
+  linha e o erro do próprio leitor, e repete o valor três vezes: numa linha
+  lida como um campo só, ~300 caracteres cada (arquivo de um usuário,
+  2026-12). O `PolarsErrors.Brief` deixa a primeira linha e o erro do leitor,
+  numa linha, com os trechos entre crases cortados em 60 caracteres e as
+  quebras dentro deles como `↵` (uma aspa solta faz o leitor seguir pelas
+  linhas seguintes). O `EnsureParquetAsync` acrescenta o separador usado
+  ("Reading as CSV separated by ';': …"), e um erro de estrutura (`invalid csv
+  file`) não dispara mais a nova tentativa com 1M linhas, que falhava igual.
+- **O separador do CSV vinha da primeira linha** (até 2026-12): a mais
+  contada entre `;`, `,` e TAB, e `,` se nenhuma aparecesse. Num arquivo
+  exportado com uma linha vazia no topo (o de um usuário, no Windows), a
+  primeira linha era vazia, o separador caía para `,`, e cada linha virava um
+  campo só ("Field … is not properly escaped", "column number 1"). O
+  `SniffCsv` agora:
+  - lê as linhas como o Polars, separadas por `\n`;
+  - pula as linhas vazias do topo, que o próprio Polars pula (probe na
+    1.0.1, com `\n` e `\r\n`): elas não entram no `skipRows`;
+  - pula a linha `sep=;` do Excel, usando o separador dela, e as linhas só
+    com espaços, que o Polars tomaria pelo cabeçalho. Essas entram no
+    `skipRows`, que conta as linhas cruas depois das vazias do topo;
+  - escolhe o separador que divide o cabeçalho e as 20 linhas seguintes,
+    fora das aspas, no mesmo número de campos, mais de um: vírgulas dentro
+    dos nomes do cabeçalho não enganam mais.
+
+  Ficaram de fora: uma linha de título antes do cabeçalho (decidir onde ele
+  começa já é palpite; a mensagem de erro dá a pista), o fim de linha só com
+  `\r` (Mac antigo: "`element` is not allowed in this context") e o
+  `\r\r\n`, que abre com uma aspa sobrando no nome da última coluna.
 - **Leitura de banco via ADO.NET** (probe no Linux, 2026-11):
   `DataFrame.ReadDatabase(IDataReader, batchSize)` recebe um *leitor*, não
   um caminho, e lê tudo para Arrow (eager). **Não fecha o leitor**: o
