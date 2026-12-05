@@ -13,12 +13,12 @@ try
         ["head", var file] => await ShowHead(file, 5),
         ["head", var file, "-n", var n] when int.TryParse(n, out var rows) && rows > 0 => await ShowHead(file, rows),
         ["columns", var file] => await ShowColumns(file),
-        ["rows", var file, .. var rest] when TryOptions(rest, out var where, out var n) && n is null => await ShowRowNumber(file, where),
+        ["rows", var file, .. var rest] when TryOptions(rest, out var where, out var n, out var contains) && n is null && contains is null => await ShowRowNumber(file, where),
         ["type", var file] => ShowFormat(file),
         ["version"] => ShowVersion(),
         ["column", var file, var column] => await ShowSpecificColumn(file, column, 10),
         ["column", var file, var column, "-n", var n] when int.TryParse(n, out var rows) && rows > 0 => await ShowSpecificColumn(file, column, rows),
-        ["values", var file, var column, .. var rest] when TryOptions(rest, out var where, out var n) => await ShowValues(file, column, where, n ?? 100),
+        ["values", var file, var column, .. var rest] when TryOptions(rest, out var where, out var n, out var contains) => await ShowValues(file, column, where, n ?? 100, contains),
         ["filter", var file, var column, "--last", var span] => await FilterLast(file, column, span, 10),
         ["filter", var file, var column, "--last", var span, "-n", var n] when int.TryParse(n, out var rows) && rows > 0 => await FilterLast(file, column, span, rows),
         _ => Usage(),
@@ -125,15 +125,16 @@ static async Task<int> ShowRowNumber(string file, Dictionary<string, ColumnFilte
 // Distinct values of a column, one per line, sorted as text: the exact text
 // --where matches. Every --where applies, the column's own included, unlike
 // the grid's dropdown, which keeps a filtered column's other values on show
-// so they can be checked back.
-static async Task<int> ShowValues(string file, string column, Dictionary<string, ColumnFilter> where, int limit)
+// so they can be checked back. --contains is the dropdown's search: the
+// values holding that text, ignoring case, from the whole column.
+static async Task<int> ShowValues(string file, string column, Dictionary<string, ColumnFilter> where, int limit, string? contains)
 {
     await ForEachTable(file, [column, .. where.Keys], async (table, parquet) =>
     {
         if (table is not null)
             Console.WriteLine($"== {table}");
         var (values, hasBlanks, capped) = await FilterEngine.GetDistinctValuesAsync(
-            parquet, column, FilterEngine.BuildPredicate(where), limit);
+            parquet, column, FilterEngine.BuildPredicate(where), limit, contains);
         foreach (var value in values)
             Console.WriteLine(value.ReplaceLineEndings(" "));
         var shown = $"{values.Length} value{(values.Length == 1 ? "" : "s")}{(hasBlanks ? " and null" : "")}";
@@ -144,11 +145,12 @@ static async Task<int> ShowValues(string file, string column, Dictionary<string,
 
 // --where col=value, repeatable: the same column again is OR, another column
 // is AND, and an empty value means null. The column ends at the first "=".
-// Also -n N. Anything else is a usage error.
-static bool TryOptions(string[] args, out Dictionary<string, ColumnFilter> where, out int? rows)
+// Also -n N and --contains text, once each. Anything else is a usage error.
+static bool TryOptions(string[] args, out Dictionary<string, ColumnFilter> where, out int? rows, out string? contains)
 {
     where = [];
     rows = null;
+    contains = null;
     if (args.Length % 2 != 0)
         return false;
 
@@ -159,6 +161,8 @@ static bool TryOptions(string[] args, out Dictionary<string, ColumnFilter> where
         int eq = value.IndexOf('=');
         if (option == "-n" && rows is null && int.TryParse(value, out var n) && n > 0)
             rows = n;
+        else if (option == "--contains" && contains is null && value.Length > 0)
+            contains = value;
         else if (option == "--where" && eq > 0)
         {
             var (column, text) = (value[..eq], value[(eq + 1)..]);
@@ -501,6 +505,6 @@ static async Task<string[]> ColumnNamesAsync(string file)
 
 static int Usage()
 {
-    Console.Error.WriteLine("usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version");
+    Console.Error.WriteLine("usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version");
     return 2;
 }

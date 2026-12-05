@@ -205,7 +205,9 @@ nothing downstream can tell.
   wide as their content; decimal separators line up.
 - **Filter like Excel.** Every header has a filter button: the distinct
   values drop down (blanks included), you check what you want, and the
-  button turns into a funnel. Filters compose across columns.
+  button turns into a funnel. Filters compose across columns. A column with
+  more than 10,000 values lists the first 10,000, and the search looks
+  through all of them.
 
   ![A header filter on the 5-million-row file: false and the blanks checked, 2,545,975 rows in 0.2 seconds](assets/header_filter.gif)
 
@@ -409,6 +411,7 @@ nothing at all.
 | `src/Acrux.Core/DataFrameProvider.cs` | Format detection by content and CSV/Excel/SQLite→parquet conversion |
 | `src/Acrux.Core/TextDates.cs` | Dates stored as text become dates only when unambiguous |
 | `src/Acrux.Core/FilterEngine.cs` | Excel-style filters as Polars lazy queries |
+| `src/Acrux.Core/FilterChoice.cs` | A column filter's checks without a screen, the values past the list included |
 | `src/Acrux.Core/PolarsErrors.cs` | Polars errors without the query plan Polars appends |
 | `src/Acrux.Core/TimeFilter.cs` | Relative time windows (`--last "2 days"`) as Polars expressions |
 | `src/Acrux.Core/ColumnCache.cs` | A table's columns (the file's or a script result's), read as the screen reaches them |

@@ -216,7 +216,8 @@ internal sealed class MainWindow : Window
         // the click that closed this column's dropdown reaches its header too: it was meant to close it
         if (_filterDismissed.Column == column && Environment.TickCount64 - _filterDismissed.At < 500) return;
         string name = session.File.Fields[column].Name;
-        var dropdown = new FilterDropdown(name, session.Filters.GetValueOrDefault(name)) { MinWidth = Math.Max(300, header.Width) };
+        var dropdown = new FilterDropdown(name, session.Filters.GetValueOrDefault(name),
+            (text, token) => session.ValuesAsync(name, text, token)) { MinWidth = Math.Max(300, header.Width) };
         using var reading = new CancellationTokenSource();
         void Closed(object? sender, EventArgs e)
         {
@@ -233,7 +234,7 @@ internal sealed class MainWindow : Window
         Dispatcher.UIThread.Post(dropdown.FocusSearch, DispatcherPriority.Loaded);   // once the dropdown is on screen
         try
         {
-            var values = session.ValuesAsync(name, reading.Token);
+            var values = session.ValuesAsync(name, cancellationToken: reading.Token);
             if (await Task.WhenAny(values, dropdown.Done) != values)
             {
                 reading.Cancel();   // closed before the values came: they are no one's now

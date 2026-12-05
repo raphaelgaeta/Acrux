@@ -62,6 +62,10 @@ run() {
     # an empty value = null; matched as the text `values` prints
     run values vendas.csv produto
     run values vendas.csv produto --where produto=Café --where produto=Açaí
+    run values vendas.csv produto --contains CA
+    run values vendas.csv produto --contains ÇAÍ
+    run values tipos.parquet texto --contains A -n 1
+    run rows vendas.csv --contains x
     run values tipos.parquet i64      # numbers still sort as text
     run values tipos.parquet i8 -n 1  # null sorts first: the list must still say it was cut
     run values banco.db titulo
