@@ -158,7 +158,8 @@ nothing downstream can tell.
   CSV saved as `.txt` or a file with no extension at all just opens. CSV,
   .xlsx and SQLite are converted once to a temporary Parquet file, and the
   desktop app works on Parquet from then on.
-- **CSV the way it really comes.** `;` vs `,` separators, decimal commas,
+- **CSV the way it really comes.** `;` vs `,` separators (with empty lines
+  or Excel's `sep=;` line above the header), decimal commas,
   Excel's "ANSI" (Windows-1252) and UTF-16 encodings, and columns that change
   type a million rows in. Each of those started as a bug report — usually
   mine.

@@ -189,6 +189,44 @@ Açailândia | 2
 (2 rows × 2 columns)
 [exit 0]
 
+$ acrux head vazia.csv
+cidade   | uf | id        
+---------+----+-----------
+Itaituba | PA | 1110473553
+Belém    | PA | 22        
+(2 rows × 3 columns)
+[exit 0]
+
+$ acrux schema excel_sep.csv
+produto  str
+valor    f64
+[exit 0]
+
+$ acrux head virgulas.csv
+nome, sobrenome, apelido | idade
+-------------------------+------
+Ana                      | 30   
+Bia                      | 25   
+(2 rows × 2 columns)
+[exit 0]
+
+$ acrux head quebrado.csv
+Streaming Sink failed: could not parse `"z"z` as dtype `str` at column 'a' (column number 1)
+
+The current offset in the file is 8 bytes.
+
+You might want to try:
+- increasing `infer_schema_length` (e.g. `infer_schema_length=10000`),
+- specifying correct dtype with the `schema_overrides` argument
+- setting `ignore_errors` to `True`,
+- adding `"z"z` to the `null_values` list.
+
+Original error: ```invalid csv file
+
+Field `"z"z` is not properly escaped.```. Attempting fallback to Eager Write...
+acrux: Reading as CSV separated by ';': could not parse `"z"z` as dtype `str` at column 'a' (column number 1): invalid csv file: Field `"z"z` is not properly escaped.
+[exit 1]
+
 $ acrux head tipos.parquet -n 3
 i8   | i16  | i32   | i64           | u8   | u32        | u64                 | f32   | f64   | bool  | texto           | largo | data       | ts                  | ts_tz                      | decimal | blob     | lista  | hora     | duracao   
 -----+------+-------+---------------+------+------------+---------------------+-------+-------+-------+-----------------+-------+------------+---------------------+----------------------------+---------+----------+--------+----------+-----------
