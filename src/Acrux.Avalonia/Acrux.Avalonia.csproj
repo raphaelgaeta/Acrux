@@ -32,6 +32,15 @@
     <PackageReference Include="Tmds.DBus.Protocol" Version="0.94.1" />
   </ItemGroup>
 
+  <!-- Avalonia's DevTools (F12), for development only. The package declares no
+       license, so it can't ship (the third-party notices check and Copr), and
+       its props turn diagnostics on in every configuration: the #if DEBUG in
+       Program.cs hides the call, this Condition keeps the package out of a
+       release. Same version as the `avdt` tool (AvaloniaUI.DeveloperTools). -->
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3" />
+  </ItemGroup>
+
   <ItemGroup>
     <!-- the windows' icon; ApplicationIcon only marks the .exe -->
     <AvaloniaResource Include="Assets/acrux.ico" />

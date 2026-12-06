@@ -73,6 +73,17 @@ Themes.Fluent) e Tmds.DBus.Protocol 0.94.1 (o cliente de D-Bus do próprio
 Avalonia, para o alto contraste do Linux; ver "O app no Avalonia"). Não há projeto de testes; o
 CLI tem um smoke test em `tests/smoke` (ver "Deploy de teste do CLI").
 
+**O DevTools do Avalonia (F12) só existe na compilação de Debug** (2026-12-06):
+o `AvaloniaUI.DiagnosticsSupport` 2.2.3, com o `.WithDeveloperTools()` sob
+`#if DEBUG` no `Program.cs`, abre a ferramenta `avdt` (`dotnet tool install
+--global AvaloniaUI.DeveloperTools`, a mesma versão do pacote: subiu um, suba
+o outro; ela pede login numa conta do Avalonia). **A referência ao pacote
+também é só de Debug, e precisa continuar assim:** o pacote não declara
+licença, e a trava dos avisos de terceiros para o build ("no SPDX license in
+its nuspec"); e o `.props` dele liga o `Avalonia.Diagnostics.Diagnostic.IsEnabled`
+em qualquer compilação. Sem a condição, o release levaria a DLL com o
+diagnóstico ligado (conferido num publish de Release).
+
 Publicação — sempre com o caminho do `.csproj` (ver NETSDK1099 acima):
 
 ```
