@@ -21,5 +21,9 @@ internal static class Program
     }
 
     // Avalonia's designer looks for this method by name
-    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect();
+    public static AppBuilder BuildAvaloniaApp() => AppBuilder.Configure<App>().UsePlatformDetect()
+#if DEBUG
+        .WithDeveloperTools()   // F12; the package is referenced in Debug only (csproj)
+#endif
+        ;
 }
