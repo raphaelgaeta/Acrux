@@ -238,8 +238,9 @@ roda o script depois de cada `dotnet publish` em pasta, sem rede:
 - **"Abrir com" no Explorer** (desenho aprovado em 2026-11-10): o `[Registry]`
   do `.iss` cria o ProgID `Acrux.DataFile` (`"Acrux.exe" "%1"`) e o põe no
   `OpenWithProgids` de `.parquet`, `.csv`, `.xlsx`, `.db`, `.sqlite` e
-  `.sqlite3`, as extensões do `OpenDialogFilter`: mudou uma lista, mude a
-  outra. É por usuário (`HKA` = `HKCU` com `PrivilegesRequired=lowest`), e
+  `.sqlite3`, as extensões do `OpenDialogFilter` e do menu de contexto (o
+  `AppxManifest.xml` do `src/Acrux.COM`): mudou uma lista, mude as outras. É
+  por usuário (`HKA` = `HKCU` com `PrivilegesRequired=lowest`), e
   `ChangesAssociations=yes` avisa o Explorer na instalação e na remoção.
   - **Nenhum app se torna o padrão sozinho:** desde o Windows 8, só o
     usuário escolhe o padrão, na UI do sistema. Escrever o `UserChoice` não
@@ -263,7 +264,12 @@ roda o script depois de cada `dotnet publish` em pasta, sem rede:
 
 **O menu de contexto do Windows 11** (`src/Acrux.COM`, experiência do dono
 desde 2026-12-06, fora do instalador e da CI). Hoje o item "Acrux" abre um
-submenu, "Convert to Parquet..." e "Convert to CSV...", e o clique chama o
+submenu, "Convert to Parquet..." e "Convert to CSV...". O item só aparece
+nas extensões que o Acrux abre (as do "Abrir com" do setup), não em pastas
+nem em outros arquivos, e cada subitem some num arquivo que já está no
+formato dele, porque só poderia recusar. A decisão é pelo nome, sem abrir o
+arquivo, que atrasaria todo clique direito; um tipo que o CSV não guarda (o
+`tipos.parquet`) só aparece quando o CLI recusa. O clique chama o
 CLI (`cli\acrux.exe` ao lado da DLL, onde o setup o põe) com o `convert`. A
 saída fica na mesma pasta, com o mesmo nome e a extensão nova; se ela já
 existe, aparece um aviso e nada é convertido. É um primeiro passo, só para

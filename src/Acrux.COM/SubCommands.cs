@@ -73,9 +73,15 @@ internal sealed partial class ConvertCommand(string title, string target) : IExp
         return HResult.S_OK;
     }
 
+    // Hidden where it could only refuse, judged by the name alone (opening the
+    // file here would slow every right-click): a file already in the target's
+    // format, which would also be its own output
     public int GetState(IShellItemArray? psiItemArray, int fOkToBeSlow, out uint pCmdState)
     {
-        pCmdState = Ecs.Enabled;
+        string? path = AcruxCommand.FirstFileSystemPath(psiItemArray);
+        pCmdState = path is not null && Path.GetExtension(path).Equals("." + target, StringComparison.OrdinalIgnoreCase)
+            ? Ecs.Hidden
+            : Ecs.Enabled;
         return HResult.S_OK;
     }
 
