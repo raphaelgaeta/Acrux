@@ -263,13 +263,16 @@ roda o script depois de cada `dotnet publish` em pasta, sem rede:
 
 **O menu de contexto do Windows 11** (`src/Acrux.COM`, experiência do dono
 desde 2026-12-06, fora do instalador e da CI). Hoje o item "Acrux" abre um
-submenu, "Convert to Parquet..." e "Convert to CSV...", cujo clique só mostra
-uma caixa de mensagem. O que ele vai fazer segue o desenho conversado com o
-dono, sem decisão ainda: o menu escolhe a ação e chama um programa (o app,
-com um modo de conversão que escolhe a aba ou tabela no `TableChoice`), em
-vez de rodar o Core dentro da DLL, que vive no processo do Explorer, não tem
-janela e não compila o Core em AOT (o terminal C# gera código em tempo de
-execução).
+submenu, "Convert to Parquet..." e "Convert to CSV...", e o clique chama o
+CLI (`cli\acrux.exe` ao lado da DLL, onde o setup o põe) com o `convert`. A
+saída fica na mesma pasta, com o mesmo nome e a extensão nova; se ela já
+existe, aparece um aviso e nada é convertido. É um primeiro passo, só para
+testar: num xlsx ou `.db` com duas ou mais tabelas, o CLI recusa, e o
+console dele fecha no fim, levando um erro junto. O desenho conversado com o
+dono, ainda sem decisão, é o menu escolher a ação e chamar o app, com um modo
+de conversão que escolhe a aba ou tabela no `TableChoice`. Rodar o Core
+dentro da DLL não serve: ela vive no processo do Explorer, não tem janela e
+não compila o Core em AOT (o terminal C# gera código em tempo de execução).
 - **uma DLL COM nativa pelo Native AOT** (`PublishAot` + `NativeLib=Shared`):
   ela exporta o `DllGetClassObject`, e o Explorer a carrega sem .NET na
   máquina. As interfaces do Windows estão redeclaradas no `ComInterop.cs`,
@@ -295,11 +298,16 @@ execução).
   outro. No Linux, o `dotnet build` confere o código; a DLL sai do
   `build-and-register.ps1`, na VM (pede o .NET 10, o Build Tools com o C++,
   que traz o `makeappx` e o `signtool`, e o repositório inteiro, não só a
-  pasta). Ele publica a DLL e a põe em `%LOCALAPPDATA%\Acrux.COM`, junto
-  com o `acrux.ico` do app (o ícone do item: o menu usa os quadros de 16 a
-  32 px, que o `.ico` já tem), monta o `.msix` só com o manifesto (pacote
-  sparse), assina com um certificado próprio (`CN=AcruxDev`) e registra com
-  `Add-AppxPackage -ExternalLocation`; o `unregister.ps1` desfaz;
+  pasta). Ele encerra o `dllhost` que segura a DLL (abaixo), publica a DLL e
+  a põe em `%LOCALAPPDATA%\Acrux.COM`. Junto vão o `acrux.ico` do app (o
+  ícone do item: o menu usa os quadros de 16 a 32 px, que o `.ico` já tem) e
+  o CLI, publicado como na CI (self-contained) em `cli\` e renomeado para
+  `acrux.exe`, como no setup. Depois monta o `.msix` só com o manifesto
+  (pacote sparse), assina com um certificado próprio (`CN=AcruxDev`) e
+  registra com `Add-AppxPackage -ExternalLocation`. O `unregister.ps1`
+  desfaz. **O registro tem de rodar na sessão do dono:** pelo WinRM
+  (`vm-windows-ps`), o `Add-AppxPackage` falha com `0x80070005` ("Failed to
+  initialize PLM");
 - **o certificado próprio exige admin em cada máquina:** com ele só no
   `CurrentUser\TrustedPeople`, o registro falhou com `0x800B0109` (log
   `AppxDeployment-Server` da VM, 2026-12-06), embora a documentação da
@@ -308,11 +316,15 @@ execução).
   esse comando. Para o público, o pacote sparse precisa de um certificado
   em que todo Windows confia (ver "Sem assinatura", em Release); a Store
   re-assina só o MSIX completo, e o pacote sparse não vai para ela;
-- **não conferido ainda:** se o `SurrogateServer` do manifesto roda a DLL
-  num `dllhost.exe` próprio, fora do `explorer.exe`, como o comentário diz.
-  Importa para atualizar e desinstalar: uma DLL carregada não se apaga, e o
-  Native AOT nunca a descarrega. Confira com o menu aberto uma vez: qual
-  processo tem o `Acrux.COM.dll` nos `Modules`;
+- **a DLL roda num `DllHost.exe /Processid:{CLSID}` próprio**, na sessão do
+  usuário e fora do `explorer.exe`: um travamento dela não derruba o
+  Explorer. Medido na VM com o pacote do exemplo, que tem o mesmo
+  `SurrogateServer` (2026-12-06); falta conferir com a do Acrux. **Esse
+  `dllhost` não fecha sozinho logo:** estava vivo havia mais de uma hora, e
+  enquanto vive a DLL fica presa (o Native AOT nunca a descarrega). Por isso
+  os dois scripts o encerram, achando-o pelo CLSID do manifesto na linha de
+  comando; um CLSID vazio pararia o script, porque o filtro casaria com
+  todo `dllhost`;
 - **o restore no laptop avisa (NU1903)** que o `Microsoft.DotNet.ILCompiler`
   10.0.11 tem o CVE-2026-111497 (Brotli do .NET, corrigido na 10.0.14): é o
   .NET do Fedora, 10.0.11. A VM e a CI usam o SDK 10.0.404 (runtime 10.0.15),

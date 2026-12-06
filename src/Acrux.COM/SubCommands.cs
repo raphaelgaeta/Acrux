@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 
@@ -78,14 +79,36 @@ internal sealed partial class ConvertCommand(string title, string target) : IExp
         return HResult.S_OK;
     }
 
-    // A demo: the message box holds the Explorer until it is closed. The real
-    // one starts a program and returns at once.
+    // Starts the CLI and returns at once: the conversion runs in its own
+    // process and console window, not in the Explorer's
     public int Invoke(IShellItemArray? psiItemArray, nint pbc)
     {
+        // No exception may cross into native code: everything stays in the try
         try
         {
             string? path = AcruxCommand.FirstFileSystemPath(psiItemArray);
-            MessageBoxW(0, $"{title}\n{path}\n(to {target})", "Acrux", 0);
+            if (path is null || ThisDll.Folder is null)
+                return HResult.S_OK;
+
+            // Same folder and name, the target's extension; never over a file
+            // that is already there (convert would replace it)
+            string output = Path.ChangeExtension(path, target);
+            if (File.Exists(output))
+            {
+                MessageBoxW(0, $"{Path.GetFileName(output)} already exists.", "Acrux", 0);
+                return HResult.S_OK;
+            }
+
+            // The CLI where the setup puts it, {app}\cli, next to this DLL.
+            // One Add per argument: ArgumentList quotes each one whole.
+            var psi = new ProcessStartInfo(Path.Combine(ThisDll.Folder, "cli", "acrux.exe")) { UseShellExecute = false };
+            psi.ArgumentList.Add("convert");
+            psi.ArgumentList.Add(path);
+            psi.ArgumentList.Add("--to");
+            psi.ArgumentList.Add(target);
+            psi.ArgumentList.Add("--output");
+            psi.ArgumentList.Add(output);
+            using var _ = Process.Start(psi);
             return HResult.S_OK;
         }
         catch (Exception ex)

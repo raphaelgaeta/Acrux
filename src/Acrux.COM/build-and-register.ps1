@@ -35,20 +35,39 @@ if (-not $sdkBin) { throw 'Windows SDK not found.' }
 $makeappx = Join-Path $sdkBin.FullName 'makeappx.exe'
 $signtool = Join-Path $sdkBin.FullName 'signtool.exe'
 
-# --- 1. Unregister the previous build --------------------------------------
-# The same version can't be registered twice, and the old DLL must be let go
-# before it is overwritten. If the copy below fails with "file in use", close
-# the Explorer windows or wait a few seconds for the handler's dllhost.exe
-# to exit.
+# --- 1. Unregister the previous build and let go of its DLL ----------------
+# The same version can't be registered twice. And the DLL runs in a
+# dllhost.exe of its own (/Processid:{CLSID}), which outlives the menu and
+# holds the file (over an hour, for the base example's package on the VM,
+# 2026-12-06): it is ended here; the Explorer starts another when needed.
 Get-AppxPackage -Name $packageName | Remove-AppxPackage
+$clsid = ([regex]'com:Class Id="([^"]+)"').Match((Get-Content (Join-Path $root 'AppxManifest.xml') -Raw)).Groups[1].Value
+if (-not $clsid) { throw 'No com:Class Id in AppxManifest.xml.' }   # an empty one would match every dllhost
+Get-CimInstance Win32_Process -Filter "Name='dllhost.exe'" |
+    Where-Object CommandLine -like "*$clsid*" |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 
-# --- 2. Publish the native DLL ---------------------------------------------
+# --- 2. Publish the native DLL, and the CLI the submenu calls --------------
 dotnet publish (Join-Path $root 'Acrux.COM.csproj') -c Release -o (Join-Path $out 'publish')
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
+
+# A self-contained folder, as CI publishes it for the setup
+$cliOut = Join-Path $out 'cli'
+dotnet publish (Join-Path $root '..\Acrux.Cli\Acrux.Cli.csproj') -c Release -r win-x64 --self-contained true -o $cliOut
+if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the CLI failed.' }
 
 # --- 3. Fill the external location -----------------------------------------
 New-Item -ItemType Directory -Force (Join-Path $InstallDir 'Assets') | Out-Null
 Copy-Item (Join-Path $out 'publish\Acrux.COM.dll') $InstallDir -Force
+
+# The CLI where the setup puts it, cli\acrux.exe next to the DLL: renamed
+# like there (the apphost finds its DLL by the name inside it, not its own),
+# and the old folder removed first, so no stale file stays
+$cliDir = Join-Path $InstallDir 'cli'
+if (Test-Path $cliDir) { Remove-Item $cliDir -Recurse -Force }
+Copy-Item $cliOut $cliDir -Recurse
+Get-ChildItem $cliDir -Filter *.pdb | Remove-Item
+Rename-Item (Join-Path $cliDir 'Acrux.Cli.exe') 'acrux.exe'
 
 # The menu item's icon (GetIcon): the app's own, so this needs the whole
 # repository, not just this folder
