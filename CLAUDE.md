@@ -264,7 +264,9 @@ roda o script depois de cada `dotnet publish` em pasta, sem rede:
 
 **O menu de contexto do Windows 11** (`src/Acrux.COM`, experiência do dono
 desde 2026-12-06, fora do instalador e da CI). Hoje o item "Acrux" abre um
-submenu, "Convert to Parquet..." e "Convert to CSV...". O item só aparece
+submenu: "Open in Acrux", que abre o arquivo no app de janela ao lado da
+DLL (`Acrux.exe`, como na pasta do setup, sem console), e "Convert to
+Parquet..." e "Convert to CSV...". O item só aparece
 nas extensões que o Acrux abre (as do "Abrir com" do setup), não em pastas
 nem em outros arquivos, e cada subitem some num arquivo que já está no
 formato dele, porque só poderia recusar. A decisão é pelo nome, sem abrir o
@@ -304,11 +306,16 @@ não compila o Core em AOT (o terminal C# gera código em tempo de execução).
   outro. No Linux, o `dotnet build` confere o código; a DLL sai do
   `build-and-register.ps1`, na VM (pede o .NET 10, o Build Tools com o C++,
   que traz o `makeappx` e o `signtool`, e o repositório inteiro, não só a
-  pasta). Ele encerra o `dllhost` que segura a DLL (abaixo), publica a DLL e
-  a põe em `%LOCALAPPDATA%\Acrux.COM`. Junto vão o `acrux.ico` do app (o
-  ícone do item: o menu usa os quadros de 16 a 32 px, que o `.ico` já tem) e
-  o CLI, publicado como na CI (self-contained) em `cli\` e renomeado para
-  `acrux.exe`, como no setup. Depois monta o `.msix` só com o manifesto
+  pasta). Ele encerra o `dllhost` que segura a DLL (abaixo) e esvazia
+  `%LOCALAPPDATA%\Acrux.COM`, que monta como a pasta do setup (~0,5 GB):
+  - o app de janela, publicado como na CI (self-contained, em pasta);
+  - a DLL do menu ao lado dele;
+  - o CLI em `cli\`, renomeado para `acrux.exe`, como no setup;
+  - o `acrux.ico` do app, que é o ícone do item (o menu usa os quadros de 16
+    a 32 px, que o `.ico` já tem);
+  - nenhum `.pdb`.
+
+  Depois monta o `.msix` só com o manifesto
   (pacote sparse), assina com um certificado próprio (`CN=AcruxDev`) e
   registra com `Add-AppxPackage -ExternalLocation`. O `unregister.ps1`
   desfaz. **O registro tem de rodar na sessão do dono:** pelo WinRM

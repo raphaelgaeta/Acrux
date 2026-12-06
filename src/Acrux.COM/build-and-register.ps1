@@ -1,9 +1,11 @@
 #Requires -Version 5.1
 <#
 .SYNOPSIS
-  Publishes the DLL, builds and signs the identity package, and registers it
-  for the current user. Runs on Windows (Native AOT doesn't compile across
-  systems), from this folder.
+  Publishes the DLL, with the window app and the CLI its submenu starts, in a
+  folder laid out like the setup's (~0.5 GB); builds and signs the identity
+  package, and registers it for the current user. Runs on Windows (Native
+  AOT doesn't compile across systems), from this folder, in the user's own
+  session: over WinRM, Add-AppxPackage fails ("Failed to initialize PLM").
 
   Needs:
     - the .NET 10 SDK;
@@ -47,31 +49,43 @@ Get-CimInstance Win32_Process -Filter "Name='dllhost.exe'" |
     Where-Object CommandLine -like "*$clsid*" |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
 
-# --- 2. Publish the native DLL, and the CLI the submenu calls --------------
+# --- 2. Publish the native DLL, and the programs the submenu starts ---------
 dotnet publish (Join-Path $root 'Acrux.COM.csproj') -c Release -o (Join-Path $out 'publish')
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish failed.' }
 
-# A self-contained folder, as CI publishes it for the setup
+# The window app and the CLI as CI publishes them for the setup: self-contained
+# folders, each into an empty one, so no file of an older build stays
+$appOut = Join-Path $out 'app'
 $cliOut = Join-Path $out 'cli'
+foreach ($folder in $appOut, $cliOut) { if (Test-Path $folder) { Remove-Item $folder -Recurse -Force } }
+dotnet publish (Join-Path $root '..\Acrux.Avalonia\Acrux.Avalonia.csproj') -c Release -r win-x64 --self-contained true -o $appOut
+if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the window app failed.' }
 dotnet publish (Join-Path $root '..\Acrux.Cli\Acrux.Cli.csproj') -c Release -r win-x64 --self-contained true -o $cliOut
 if ($LASTEXITCODE -ne 0) { throw 'dotnet publish of the CLI failed.' }
 
 # --- 3. Fill the external location -----------------------------------------
+# Laid out like the setup's folder: the app, the menu's DLL next to it, the
+# CLI in cli\. Emptied first: everything in it comes from this run.
+if (Test-Path $InstallDir) {
+    try { Remove-Item $InstallDir -Recurse -Force }
+    catch { throw "Can't empty $InstallDir; is Acrux, or a conversion, open from it? $_" }
+}
 New-Item -ItemType Directory -Force (Join-Path $InstallDir 'Assets') | Out-Null
-Copy-Item (Join-Path $out 'publish\Acrux.COM.dll') $InstallDir -Force
+Copy-Item (Join-Path $appOut '*') $InstallDir -Recurse
+Copy-Item (Join-Path $out 'publish\Acrux.COM.dll') $InstallDir
 
-# The CLI where the setup puts it, cli\acrux.exe next to the DLL: renamed
-# like there (the apphost finds its DLL by the name inside it, not its own),
-# and the old folder removed first, so no stale file stays
+# The CLI renamed as in the setup (the apphost finds its DLL by the name
+# inside it, not its own)
 $cliDir = Join-Path $InstallDir 'cli'
-if (Test-Path $cliDir) { Remove-Item $cliDir -Recurse -Force }
 Copy-Item $cliOut $cliDir -Recurse
-Get-ChildItem $cliDir -Filter *.pdb | Remove-Item
 Rename-Item (Join-Path $cliDir 'Acrux.Cli.exe') 'acrux.exe'
+
+# No symbols, as in the setup (Skia's alone are ~105 MB)
+Get-ChildItem $InstallDir -Recurse -Filter *.pdb | Remove-Item
 
 # The menu item's icon (GetIcon): the app's own, so this needs the whole
 # repository, not just this folder
-Copy-Item (Join-Path $root '..\Acrux.Avalonia\Assets\acrux.ico') $InstallDir -Force
+Copy-Item (Join-Path $root '..\Acrux.Avalonia\Assets\acrux.ico') $InstallDir
 
 # A blank logo: the manifest's Logo must point at a real image
 $logo = Join-Path $InstallDir 'Assets\logo.png'

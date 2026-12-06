@@ -94,6 +94,7 @@ internal sealed partial class AcruxCommand : IExplorerCommand
     public int EnumSubCommands(out nint ppEnum)
     {
         var list = new SubCommandList([
+            new OpenCommand(),
             new ConvertCommand("Convert to Parquet...", "parquet"),
             new ConvertCommand("Convert to CSV...", "csv"),
         ]);

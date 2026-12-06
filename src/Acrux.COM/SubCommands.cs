@@ -101,7 +101,7 @@ internal sealed partial class ConvertCommand(string title, string target) : IExp
             string output = Path.ChangeExtension(path, target);
             if (File.Exists(output))
             {
-                MessageBoxW(0, $"{Path.GetFileName(output)} already exists.", "Acrux", 0);
+                Message.Show($"{Path.GetFileName(output)} already exists.");
                 return HResult.S_OK;
             }
 
@@ -135,6 +135,95 @@ internal sealed partial class ConvertCommand(string title, string target) : IExp
         ppEnum = 0;
         return HResult.E_NOTIMPL;
     }
+}
+
+/// <summary>
+/// "Open in Acrux": the file in the window app, which sits next to this DLL
+/// as in the setup's folder ({app}\Acrux.exe) and takes the file as its
+/// argument, like a double click. The app is a window program: no console.
+/// </summary>
+[GeneratedComClass]
+internal sealed partial class OpenCommand : IExplorerCommand
+{
+    public int GetTitle(IShellItemArray? psiItemArray, out nint ppszName)
+    {
+        ppszName = Marshal.StringToCoTaskMemUni("Open in Acrux");
+        return HResult.S_OK;
+    }
+
+    public int GetIcon(IShellItemArray? psiItemArray, out nint ppszIcon)
+    {
+        ppszIcon = 0;
+        return HResult.E_NOTIMPL;
+    }
+
+    public int GetToolTip(IShellItemArray? psiItemArray, out nint ppszInfotip)
+    {
+        ppszInfotip = 0;
+        return HResult.E_NOTIMPL;
+    }
+
+    public int GetCanonicalName(out Guid pguidCommandName)
+    {
+        pguidCommandName = Guid.Empty;
+        return HResult.S_OK;
+    }
+
+    // Every type the menu shows on, the app opens
+    public int GetState(IShellItemArray? psiItemArray, int fOkToBeSlow, out uint pCmdState)
+    {
+        pCmdState = Ecs.Enabled;
+        return HResult.S_OK;
+    }
+
+    public int Invoke(IShellItemArray? psiItemArray, nint pbc)
+    {
+        // No exception may cross into native code: everything stays in the try
+        try
+        {
+            string? path = AcruxCommand.FirstFileSystemPath(psiItemArray);
+            if (path is null || ThisDll.Folder is null)
+                return HResult.S_OK;
+
+            string app = Path.Combine(ThisDll.Folder, "Acrux.exe");
+            if (!File.Exists(app))
+            {
+                Message.Show($"The Acrux app isn't next to the menu's DLL: {app}");
+                return HResult.S_OK;
+            }
+
+            var psi = new ProcessStartInfo(app) { UseShellExecute = false };
+            psi.ArgumentList.Add(path);
+            using var _ = Process.Start(psi);
+            return HResult.S_OK;
+        }
+        catch (Exception ex)
+        {
+            return ex.HResult;
+        }
+    }
+
+    public int GetFlags(out uint pFlags)
+    {
+        pFlags = Ecf.Default;
+        return HResult.S_OK;
+    }
+
+    // Windows has no submenu inside a submenu
+    public int EnumSubCommands(out nint ppEnum)
+    {
+        ppEnum = 0;
+        return HResult.E_NOTIMPL;
+    }
+}
+
+/// <summary>
+/// A message box. It holds the Explorer until it is closed, so it is only
+/// for what the click can't go on without.
+/// </summary>
+internal static partial class Message
+{
+    public static void Show(string text) => MessageBoxW(0, text, "Acrux", 0);
 
     [LibraryImport("user32.dll", StringMarshalling = StringMarshalling.Utf16)]
     private static partial int MessageBoxW(nint owner, string text, string caption, uint type);
