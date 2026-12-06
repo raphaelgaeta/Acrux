@@ -135,8 +135,13 @@ public sealed class CsvSource : IDisposable
         catch
         {
             // a failed sink can leave a partial/empty file behind (the
-            // native layer attempts an eager-write fallback before throwing)
-            try { File.Delete(output); } catch (IOException) { }
+            // native layer attempts an eager-write fallback before throwing).
+            // A cleanup that fails must not hide why the write failed: with a
+            // folder for output, File.Delete throws UnauthorizedAccessException,
+            // and its "Access to the path is denied" took the sink's place.
+            try { File.Delete(output); }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
             throw;
         }
     }
