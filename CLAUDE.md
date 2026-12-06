@@ -102,13 +102,15 @@ comandos o leem (tipos, datas, codificação), pelo `EnsureParquetAsync`:
   os números com vírgula como texto, sem erro (medido). O Acrux lê os dois
   formatos sozinho.
 
-Três projetos sob `src/`, agregados pelo `Acrux.sln` da raiz: `Acrux.Core`
+Quatro projetos sob `src/`, agregados pelo `Acrux.sln` da raiz: `Acrux.Core`
 (net10.0, sem UI — `ColumnCache`, `CsvExport`, `CsvSource`, `DataFrameProvider`, `FilterChoice`, `FilterEngine`,
 `MemoryBudget`, `NativeHeap`, `PlanOrder`, `PolarsTableAdapter`, `ScriptHost`,
 `Session`, `SystemMemory`, `TextDates`, `TimeFilter`), `Acrux.Avalonia`
 (net10.0, o app de janela, com `AssemblyName` `Acrux`: o executável é o
 `Acrux.exe` no Windows e o `Acrux` no Linux; ver "O app no Avalonia") e
-`Acrux.Cli` (net10.0, console); os dois últimos referenciam o Core. O app
+`Acrux.Cli` (net10.0, console), que referenciam o Core, e `Acrux.COM` (o menu
+de contexto do Explorer, só Windows, em experiência; ver "O menu de contexto
+do Windows 11"), que não o referencia. O app
 WinForms (`src/Acrux.WinForms`, só Windows) saiu na troca, em 2026-11-16: o
 histórico do git o guarda. `dotnet build` na raiz basta, mas
 **`dotnet run` e `dotnet publish` exigem apontar o projeto**: na raiz o `run`
@@ -236,8 +238,9 @@ roda o script depois de cada `dotnet publish` em pasta, sem rede:
 - **"Abrir com" no Explorer** (desenho aprovado em 2026-11-10): o `[Registry]`
   do `.iss` cria o ProgID `Acrux.DataFile` (`"Acrux.exe" "%1"`) e o põe no
   `OpenWithProgids` de `.parquet`, `.csv`, `.xlsx`, `.db`, `.sqlite` e
-  `.sqlite3`, as extensões do `OpenDialogFilter`: mudou uma lista, mude a
-  outra. É por usuário (`HKA` = `HKCU` com `PrivilegesRequired=lowest`), e
+  `.sqlite3`, as extensões do `OpenDialogFilter` e do menu de contexto (o
+  `AppxManifest.xml` do `src/Acrux.COM`): mudou uma lista, mude as outras. É
+  por usuário (`HKA` = `HKCU` com `PrivilegesRequired=lowest`), e
   `ChangesAssociations=yes` avisa o Explorer na instalação e na remoção.
   - **Nenhum app se torna o padrão sozinho:** desde o Windows 8, só o
     usuário escolhe o padrão, na UI do sistema. Escrever o `UserChoice` não
@@ -256,7 +259,90 @@ roda o script depois de cada `dotnet publish` em pasta, sem rede:
   - **Verbos extras** (um "Acrux: schema" no clique direito) cairiam no
     "Mostrar mais opções" do Windows 11. O menu principal exige
     `IExplorerCommand` numa DLL COM nativa, num pacote MSIX ou sparse, que
-    precisa de assinatura. Por ora, só o "Abrir com".
+    precisa de assinatura. Por ora, só o "Abrir com"; o menu está em
+    experiência no `src/Acrux.COM` (abaixo).
+
+**O menu de contexto do Windows 11** (`src/Acrux.COM`, experiência do dono
+desde 2026-12-06, fora de todo pacote; a CI só confere, no job do Windows,
+que ele compila). Hoje o item "Acrux" abre um
+submenu: "Open in Acrux", que abre o arquivo no app de janela ao lado da
+DLL (`Acrux.exe`, como na pasta do setup, sem console), e "Convert to
+Parquet..." e "Convert to CSV...". O item só aparece
+nas extensões que o Acrux abre (as do "Abrir com" do setup), não em pastas
+nem em outros arquivos, e cada subitem some num arquivo que já está no
+formato dele, porque só poderia recusar. A decisão é pelo nome, sem abrir o
+arquivo, que atrasaria todo clique direito; um tipo que o CSV não guarda (o
+`tipos.parquet`) só aparece quando o CLI recusa. O clique chama o
+CLI (`cli\acrux.exe` ao lado da DLL, onde o setup o põe) com o `convert`. A
+saída fica na mesma pasta, com o mesmo nome e a extensão nova; se ela já
+existe, aparece um aviso e nada é convertido. É um primeiro passo, só para
+testar: num xlsx ou `.db` com duas ou mais tabelas, o CLI recusa, e o
+console dele fecha no fim, levando um erro junto. O desenho conversado com o
+dono, ainda sem decisão, é o menu escolher a ação e chamar o app, com um modo
+de conversão que escolhe a aba ou tabela no `TableChoice`. Rodar o Core
+dentro da DLL não serve: ela vive no processo do Explorer, não tem janela e
+não compila o Core em AOT (o terminal C# gera código em tempo de execução).
+- **uma DLL COM nativa pelo Native AOT** (`PublishAot` + `NativeLib=Shared`):
+  ela exporta o `DllGetClassObject`, e o Explorer a carrega sem .NET na
+  máquina. As interfaces do Windows estão redeclaradas no `ComInterop.cs`,
+  **na ordem do `shobjidl_core.h`**: a vtable é por posição. Os valores das
+  constantes vêm do mesmo header (conferidos no `shobjidl.idl` do ReactOS): o
+  exemplo-base trazia `ECS_HIDDEN = 0x1`, que é o `ECS_DISABLED`, e o item
+  aparecia apagado em vez de sumir;
+- **o submenu** (`SubCommands.cs`): o item principal devolve
+  `ECF_HASSUBCOMMANDS` no `GetFlags`, e o `EnumSubCommands` entrega uma lista
+  (`IEnumExplorerCommand`) de comandos comuns, sem CLSID nem manifesto. Só um
+  nível: a documentação diz que o Explorer não aceita submenu dentro de
+  submenu, e o `Invoke` do item principal não é chamado;
+- **a pasta da própria DLL** vem do Windows (`ThisDll`, pelo
+  `GetModuleHandleEx` com um endereço dentro dela): o
+  `AppContext.BaseDirectory` pode ser a do processo que a carregou (não
+  conferido). O ícone do item é o `acrux.ico` ao lado dela;
+- **o nome é `Acrux.COM.dll`, nunca `Acrux.dll`**, que é a DLL do app: na
+  mesma pasta, uma sobrescreveria a outra;
+- **o CLSID é próprio** (no `AcruxCommand.cs` e duas vezes no
+  `AppxManifest.xml`; mudou um, mude os três). O do exemplo-base continua
+  registrado na VM pelo pacote de teste dele (`TerminalAqui.ContextMenu`);
+- **só compila no Windows:** o Native AOT não compila de um sistema para
+  outro. No Linux, o `dotnet build` confere o código; a DLL sai do
+  `build-and-register.ps1`, na VM (pede o .NET 10, o Build Tools com o C++,
+  que traz o `makeappx` e o `signtool`, e o repositório inteiro, não só a
+  pasta). Ele encerra o `dllhost` que segura a DLL (abaixo) e esvazia
+  `%LOCALAPPDATA%\Acrux.COM`, que monta como a pasta do setup (~0,5 GB):
+  - o app de janela, publicado como na CI (self-contained, em pasta);
+  - a DLL do menu ao lado dele;
+  - o CLI em `cli\`, renomeado para `acrux.exe`, como no setup;
+  - o `acrux.ico` do app, que é o ícone do item (o menu usa os quadros de 16
+    a 32 px, que o `.ico` já tem);
+  - nenhum `.pdb`.
+
+  Depois monta o `.msix` só com o manifesto
+  (pacote sparse), assina com um certificado próprio (`CN=AcruxDev`) e
+  registra com `Add-AppxPackage -ExternalLocation`. O `unregister.ps1`
+  desfaz. **O registro tem de rodar na sessão do dono:** pelo WinRM
+  (`vm-windows-ps`), o `Add-AppxPackage` falha com `0x80070005` ("Failed to
+  initialize PLM");
+- **o certificado próprio exige admin em cada máquina:** com ele só no
+  `CurrentUser\TrustedPeople`, o registro falhou com `0x800B0109` (log
+  `AppxDeployment-Server` da VM, 2026-12-06), embora a documentação da
+  Microsoft diga que basta. Passou depois do `Import-Certificate` no
+  `LocalMachine\TrustedPeople`, num PowerShell de admin, e o script imprime
+  esse comando. Para o público, o pacote sparse precisa de um certificado
+  em que todo Windows confia (ver "Sem assinatura", em Release); a Store
+  re-assina só o MSIX completo, e o pacote sparse não vai para ela;
+- **a DLL roda num `DllHost.exe /Processid:{CLSID}` próprio**, na sessão do
+  usuário e fora do `explorer.exe`: um travamento dela não derruba o
+  Explorer. Medido na VM com o pacote do exemplo, que tem o mesmo
+  `SurrogateServer` (2026-12-06); falta conferir com a do Acrux. **Esse
+  `dllhost` não fecha sozinho logo:** estava vivo havia mais de uma hora, e
+  enquanto vive a DLL fica presa (o Native AOT nunca a descarrega). Por isso
+  os dois scripts o encerram, achando-o pelo CLSID do manifesto na linha de
+  comando; um CLSID vazio pararia o script, porque o filtro casaria com
+  todo `dllhost`;
+- **o restore no laptop avisa (NU1903)** que o `Microsoft.DotNet.ILCompiler`
+  10.0.11 tem o CVE-2026-111497 (Brotli do .NET, corrigido na 10.0.14): é o
+  .NET do Fedora, 10.0.11. A VM e a CI usam o SDK 10.0.404 (runtime 10.0.15),
+  e a DLL sai de lá.
 - **`AppId` fixo** no `.iss`: o Windows reconhece a instalação por ele.
   Nunca mude.
 - **Atualizar por cima limpa a versão anterior** (`[InstallDelete]`,
@@ -1225,6 +1311,8 @@ o `Describe` lê a mensagem na cultura invariante.
 | `installer/rpm/acrux.spec` | O RPM do Copr: reempacota o release em `acrux` (CLI) e `acrux-desktop` (app); o `.copr/Makefile` baixa o release e monta o pacote fonte |
 | `installer/deb/build-deb.sh` | Os `.deb` do Debian e do Ubuntu, dos mesmos arquivos do release; o `test-deb.sh` os instala e testa num contêiner |
 | `src/Acrux.Cli/Program.cs` | CLI: rota de leitura escolhida pelo formato detectado; `head` usa o caminho da grade |
+| `src/Acrux.COM/AcruxCommand.cs` | O item do menu de contexto do Windows 11 (`IExplorerCommand`), com a fábrica e as exportações COM ao lado; o `AppxManifest.xml` diz onde ele aparece |
+| `src/Acrux.COM/SubCommands.cs` | O submenu do item: a lista que o Explorer percorre e os itens dela |
 
 ### Princípios de design (não violar)
 

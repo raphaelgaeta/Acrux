@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- The Explorer context menu (IExplorerCommand), Windows only. Native AOT
+       makes a native DLL that exports DllGetClassObject, so COM loads it like
+       any C++ server, with no .NET runtime on the machine. AOT doesn't compile
+       across systems: the DLL is published on Windows (build-and-register.ps1);
+       on Linux, dotnet build only checks the code.
+       The assembly keeps its own name (Acrux.COM.dll): Acrux.dll is the app's. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <PublishAot>true</PublishAot>
+    <NativeLib>Shared</NativeLib>
+    <!-- the COM generators and the exports use pointers -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+</Project>

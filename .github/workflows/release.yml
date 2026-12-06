@@ -184,6 +184,15 @@ jobs:
           powershell -NoProfile -Command "Set-Culture pt-BR"   # the CSV's separator and decimal
           choco install sqlite -y --no-progress > /dev/null
           bash tests/smoke/run.sh out-cli/acrux.exe
+      # The Explorer context menu is an experiment, in no package yet: only
+      # checked to compile. Native AOT doesn't compile across systems, so this
+      # is the one job that can.
+      - name: "Context menu (Acrux.COM): compiles to a native DLL, shipped nowhere yet"
+        shell: pwsh
+        run: |
+          dotnet publish src/Acrux.COM/Acrux.COM.csproj -c Release -o out-com
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (-not (Test-Path out-com/Acrux.COM.dll)) { throw "no Acrux.COM.dll in out-com" }
       - name: Publish the desktop app (single file, self-contained)
         shell: pwsh
         run: |

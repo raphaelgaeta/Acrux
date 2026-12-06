@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The manifest of a package with external location (sparse package): the
+  .msix holds only this file. The DLL and the logo stay in the folder given to
+  Add-AppxPackage -ExternalLocation (build-and-register.ps1).
+-->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:desktop5="http://schemas.microsoft.com/appx/manifest/desktop/windows10/5"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap10 desktop4 desktop5 com rescap">
+
+  <!-- Publisher must equal the Subject of the certificate that signs the package -->
+  <Identity Name="Acrux.ContextMenu" Publisher="CN=AcruxDev" Version="1.0.0.0" ProcessorArchitecture="neutral" />
+
+  <Properties>
+    <DisplayName>Acrux context menu</DisplayName>
+    <PublisherDisplayName>Acrux</PublisherDisplayName>
+    <Logo>Assets\logo.png</Logo>
+    <uap10:AllowExternalContent>true</uap10:AllowExternalContent>
+  </Properties>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+    <rescap:Capability Name="unvirtualizedResources" />
+  </Capabilities>
+
+  <Applications>
+    <!-- The schema requires an Application. Nobody runs its .exe here: it only
+         holds the extensions, and makeappx /nv doesn't check the path. -->
+    <Application Id="App" Executable="Acrux.exe" uap10:TrustLevel="mediumIL" uap10:RuntimeBehavior="win32App">
+      <uap:VisualElements AppListEntry="none" DisplayName="Acrux" Description="Acrux in the Explorer context menu"
+                          BackgroundColor="transparent" Square150x150Logo="Assets\logo.png" Square44x44Logo="Assets\logo.png" />
+
+      <Extensions>
+        <!-- 1) WHERE the command shows: on which item types, with which CLSID.
+             The extensions Acrux opens, as in the setup's "Open with"
+             (installer/acrux.iss): change one list, change the others. -->
+        <desktop4:Extension Category="windows.fileExplorerContextMenus">
+          <desktop4:FileExplorerContextMenus>
+            <desktop5:ItemType Type=".parquet">
+              <desktop5:Verb Id="Acrux" Clsid="721996d1-956f-4624-9f6d-afd4fa896119" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".csv">
+              <desktop5:Verb Id="Acrux" Clsid="721996d1-956f-4624-9f6d-afd4fa896119" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".xlsx">
+              <desktop5:Verb Id="Acrux" Clsid="721996d1-956f-4624-9f6d-afd4fa896119" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".db">
+              <desktop5:Verb Id="Acrux" Clsid="721996d1-956f-4624-9f6d-afd4fa896119" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".sqlite">
+              <desktop5:Verb Id="Acrux" Clsid="721996d1-956f-4624-9f6d-afd4fa896119" />
+            </desktop5:ItemType>
+            <desktop5:ItemType Type=".sqlite3">
+              <desktop5:Verb Id="Acrux" Clsid="721996d1-956f-4624-9f6d-afd4fa896119" />
+            </desktop5:ItemType>
+          </desktop4:FileExplorerContextMenus>
+        </desktop4:Extension>
+
+        <!-- 2) WHO implements that CLSID: the DLL. A SurrogateServer is meant
+             to run in a dllhost.exe of its own, outside explorer.exe, so a
+             crash in it doesn't take the Explorer down (not yet checked). -->
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:SurrogateServer DisplayName="Acrux context menu handler">
+              <com:Class Id="721996d1-956f-4624-9f6d-afd4fa896119" Path="Acrux.COM.dll" ThreadingModel="STA" />
+            </com:SurrogateServer>
+          </com:ComServer>
+        </com:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>
