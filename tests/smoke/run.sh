@@ -40,7 +40,8 @@ cd "$work" || exit 1
 # (RUNNER~1) and .NET prints the long one. Everything else must match.
 base=$(basename "$work" | sed 's/[.]/\\./g')
 masks=(-e 's/^from .* to .* \(--last/from <since> to <now> (--last/' -e "s|$work|<work>|g"
-       -e "s|[A-Za-z]:\\\\[^']*\\\\$base\\\\|<work>/|g")
+       -e "s|[A-Za-z]:\\\\[^']*\\\\$base\\\\|<work>/|g"
+       -e 's|e\.g\. \.\\|e.g. ./|')   # convert's suggested name, with Windows' own separator
 # A CSV is written in the regional format (CsvConvention): pt-BR, given to
 # acrux alone, so the script's own tools keep theirs. .NET on Windows ignores
 # LANG: there the system's format must be pt-BR (CI sets it, Set-Culture).
