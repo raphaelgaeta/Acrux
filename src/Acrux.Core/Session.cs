@@ -196,7 +196,7 @@ public sealed class Session : IDisposable
     public static async Task<Session> OpenAsync(string path, MemoryBudget memory, int tableIndex = 0,
         IProgress<string>? progress = null, CancellationToken cancellationToken = default)
     {
-        var (parquet, isTemp) = await DataFrameProvider.EnsureParquetAsync(path, progress, tableIndex, cancellationToken);
+        var (parquet, isTemp) = await DataFrameProvider.EnsureParquetAsync(path, progress, tableIndex, cancellationToken: cancellationToken);
         try
         {
             progress?.Report("Reading schema...");

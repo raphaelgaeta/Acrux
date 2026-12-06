@@ -349,7 +349,7 @@ São Paulo
 [exit 0]
 
 $ acrux rows vendas.csv --contains x
-usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version
+usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>]
 [exit 2]
 
 $ acrux values tipos.parquet i64
@@ -398,7 +398,7 @@ acrux: no table has all of: titulo, msg_id
 [exit 1]
 
 $ acrux rows vendas.csv --where produto
-usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version
+usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>]
 [exit 2]
 
 $ acrux head nao_existe.csv
@@ -406,6 +406,107 @@ acrux: Could not find file '<work>/nao_existe.csv'.
 [exit 1]
 
 $ acrux head vendas.csv -n 0
-usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version
+usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>]
+[exit 2]
+
+$ acrux convert vendas.csv --to parquet --output convertido.parquet
+[exit 0]
+
+$ acrux schema convertido.parquet
+produto  str
+valor    f64
+data     date
+[exit 0]
+
+$ acrux convert convertido.parquet --to parquet --output outro.parquet
+acrux: the input is already parquet: there is nothing to convert
+[exit 2]
+
+$ acrux convert vendas.csv --to parquet --output vendas.csv
+acrux: the output is the input file: the conversion would write over the file it reads
+[exit 2]
+
+$ acrux convert vendas.csv --to parquet --output .
+acrux: the output is a folder; name the file, e.g. ./vendas.parquet
+[exit 2]
+
+$ acrux convert vendas.csv --to json --output vendas.json
+acrux: no conversion from csv to json (so far: to parquet or csv)
+[exit 2]
+
+$ acrux convert vendas.csv --to parquet
+usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>]
+[exit 2]
+
+$ acrux convert planilha.xlsx --to parquet --output planilha.parquet
+acrux: planilha.xlsx has 2 sheets (Vendas, Estoque): pick one with --table <name>
+[exit 2]
+
+$ acrux convert planilha.xlsx --to parquet --output planilha.parquet --table estoque
+[exit 0]
+
+$ acrux head planilha.parquet
+item | saldo
+-----+------
+café | 7.5  
+(1 rows × 2 columns)
+[exit 0]
+
+$ acrux convert banco.db --to parquet --output banco.parquet --table nada
+acrux: banco.db has no table or view named nada; it has: bordas, canais, itens do pedido, mensagens, misturada, vazia, v_por_canal
+[exit 2]
+
+$ acrux convert vendas.csv --to parquet --output vendas.parquet --table vendas
+acrux: --table picks a sheet of an xlsx or a table of a SQLite database; this file is one table
+[exit 2]
+
+$ acrux convert vendas.csv --to csv --output saida.csv
+acrux: separated by ';' with decimal comma, the pt-BR regional format
+[exit 0]
+
+--- saida.csv, first bytes: ef bb bf
+produto;valor;data
+Açaí;10,5;2026-11-01
+Pão de queijo;7,25;2026-11-02
+Café;32,9;2026-11-03
+
+$ acrux schema saida.csv
+produto  str
+valor    f64
+data     date
+[exit 0]
+
+$ acrux convert ansi.csv --to csv --output ansi_utf8.csv
+acrux: separated by ';' with decimal comma, the pt-BR regional format
+[exit 0]
+
+--- ansi_utf8.csv, first bytes: ef bb bf
+cidade;valor
+São Paulo;1,5
+Açailândia;2,0
+
+$ acrux convert banco.db --to csv --output mensagens.csv --table mensagens
+acrux: separated by ';' with decimal comma, the pt-BR regional format; zoned times in local time (America/Sao_Paulo)
+[exit 0]
+
+--- mensagens.csv, first bytes: ef bb bf
+canal_id;msg_id;data;texto;links
+1;118;2026-11-07 16:47:04;Fone 🔥 por R$ 99,90;"[""https://example.com/a""]"
+1;119;2026-11-07 23:10:00;Café em grão 1 kg;
+2;86;2020-01-01 09:00:00;Cupom antigo;[]
+2;87;2998-12-31 21:00:00;Data no futuro: o --last a deixa de fora;[]
+
+$ acrux convert convertido.parquet --to csv --output de_parquet.csv
+acrux: separated by ';' with decimal comma, the pt-BR regional format
+[exit 0]
+
+--- de_parquet.csv, first bytes: ef bb bf
+produto;valor;data
+Açaí;10,5;2026-11-01
+Pão de queijo;7,25;2026-11-02
+Café;32,9;2026-11-03
+
+$ acrux convert tipos.parquet --to csv --output tipos.csv
+acrux: a CSV can't hold blob (binary), lista (list[i64]), duracao (duration[ms]); parquet keeps them
 [exit 2]
 

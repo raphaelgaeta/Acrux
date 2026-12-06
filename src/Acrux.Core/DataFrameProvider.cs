@@ -30,11 +30,14 @@ public static class DataFrameProvider
     /// then operates on parquet only — preserving the cheap-rescan design of
     /// filters and scripts. <paramref name="tableIndex"/> picks the sheet or
     /// table (order of <see cref="GetTableNames"/>). Returns the source path
-    /// and whether it is temporary (caller deletes).
+    /// and whether it is temporary (caller deletes). <paramref name="workDir"/>
+    /// is where the conversion writes, its own temporaries included (default:
+    /// the app's temp folder): a conversion meant to stay writes next to its
+    /// output, because /tmp may be memory (tmpfs on Fedora).
     /// </summary>
     public static async Task<(string ParquetPath, bool IsTemp)> EnsureParquetAsync(
         string path, IProgress<string>? progress = null, int tableIndex = 0,
-        CancellationToken cancellationToken = default)
+        string? workDir = null, CancellationToken cancellationToken = default)
     {
         if (!File.Exists(path))
             throw new FileNotFoundException("File not found.", path);
@@ -43,11 +46,11 @@ public static class DataFrameProvider
         if (format == SourceFormat.Parquet)
             return (path, false);
 
+        var tempDir = workDir ?? Path.Combine(Path.GetTempPath(), "Acrux");
         if (format is SourceFormat.Excel or SourceFormat.Sqlite)
         {
             return await Task.Run(() =>
             {
-                var tempDir = Path.Combine(Path.GetTempPath(), "Acrux");
                 Directory.CreateDirectory(tempDir);
                 var baseName = Path.GetFileNameWithoutExtension(path);
                 return (format == SourceFormat.Excel
@@ -58,7 +61,6 @@ public static class DataFrameProvider
 
         return await Task.Run(() =>
         {
-            var tempDir = Path.Combine(Path.GetTempPath(), "Acrux");
             Directory.CreateDirectory(tempDir);
             var baseName = Path.GetFileNameWithoutExtension(path);
             var parquet = Path.Combine(tempDir, $"{baseName}_pid{Environment.ProcessId}_{Guid.NewGuid():N}.parquet");

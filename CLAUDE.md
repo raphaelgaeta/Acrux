@@ -51,8 +51,41 @@ Erros saem em uma linha com código 1, sem o plano que o Polars anexa
 sai com código 2. `acrux version` diz qual commit está
 instalado (ver "Deploy de teste do CLI" abaixo).
 
+**`convert <arquivo> --to <parquet|csv> --output <arquivo> [--table
+<nome>]`** (desenho do dono, 2026-12-05 e 06) grava o arquivo como os outros
+comandos o leem (tipos, datas, codificação), pelo `EnsureParquetAsync`:
+- **a pasta de trabalho fica ao lado da saída** (`<saída>.partial`, com os
+  temporários da conversão), e o resultado só é movido para a saída no fim.
+  Uma conversão que falha ou é interrompida deixa o arquivo que estava lá; o
+  Ctrl+C apaga a pasta;
+- **uma aba ou tabela por saída:** `--table`, sem diferenciar maiúsculas; um
+  arquivo com uma só dispensa, e com duas ou mais o comando recusa listando os
+  nomes. Juntar as tabelas num arquivo (o rascunho do dono) falhava no
+  `ConcatDiagonal` com a mesma coluna em tipos diferentes, apagava uma coluna
+  chamada `table` e repetia as views (testado);
+- **o CSV sai para o Excel de quem está na máquina** (`CsvExport`, desenho
+  aprovado em 2026-12-06): o separador de lista e o decimal do formato
+  regional (`CsvConvention`: pt-BR `;` e vírgula, en-US `,` e ponto; nenhum
+  separador abre em colunas em todo Excel), UTF-8 com BOM (sem ele, o duplo
+  clique lê cp1252), datas `yyyy-MM-dd HH:mm:ss` (o Excel reconhece; o `T`
+  do ISO e o fuso, não), as colunas com fuso na hora local, aspas só onde
+  precisa e nulo vazio. Uma linha no stderr diz o que saiu, e avisa quando
+  passa das 1.048.575 linhas que o Excel abre. CSV → CSV vale: regrava no
+  formato daqui. Binário, lista e duração são recusados (o `SinkCsv` não os
+  escreve). Medido: CSV de 2M linhas em 0,45 s e 490 MB;
+- **o formato regional** é a cultura atual no Windows (o teclado e o idioma
+  de exibição não contam). No Linux, o .NET pega o `LC_ALL`, o
+  `LC_MESSAGES` e o `LANG`, e **ignora o `LC_NUMERIC`** (medido): "inglês
+  com formatos do Brasil", como o GNOME grava, sairia americano. Por isso o
+  `CsvConvention` lê `LC_ALL`, `LC_NUMERIC` e `LANG`, como o POSIX; um
+  `LC_ALL=` vazio conta como ausente;
+- **quem lê com outra ferramenta precisa de opções:** o pandas e o Polars
+  sem elas falham à vista, mas o DuckDB, e o Polars só com o separador, leem
+  os números com vírgula como texto, sem erro (medido). O Acrux lê os dois
+  formatos sozinho.
+
 Três projetos sob `src/`, agregados pelo `Acrux.sln` da raiz: `Acrux.Core`
-(net10.0, sem UI — `ColumnCache`, `CsvSource`, `DataFrameProvider`, `FilterChoice`, `FilterEngine`,
+(net10.0, sem UI — `ColumnCache`, `CsvExport`, `CsvSource`, `DataFrameProvider`, `FilterChoice`, `FilterEngine`,
 `MemoryBudget`, `NativeHeap`, `PlanOrder`, `PolarsTableAdapter`, `ScriptHost`,
 `Session`, `SystemMemory`, `TextDates`, `TimeFilter`), `Acrux.Avalonia`
 (net10.0, o app de janela, com `AssemblyName` `Acrux`: o executável é o
@@ -822,7 +855,10 @@ que compilou e passou no smoke test (desenho aprovado em 2026-11-08).
   hora, parquet com 20 tipos, xlsx com duas abas e um `.db` montado de
   `banco.sql` (tipos misturados, NULL na 1ª linha, nome com espaço, view,
   tabela vazia, data com fuso e uma data no futuro), além de arquivos com
-  extensão trocada e os erros. Fixa `TZ=America/Sao_Paulo` e mascara o
+  extensão trocada e os erros. Fixa `TZ=America/Sao_Paulo` e, só no
+  processo do `acrux`, o formato regional pt-BR (`LANG`; o CSV do `convert`
+  segue o formato regional, e no Windows, onde o .NET ignora o `LANG`, a CI
+  roda o `Set-Culture pt-BR`), e mascara o
   horário do cabeçalho do `filter` e a pasta temporária. **Mudou a saída de
   propósito? `--update` e revise o `git diff` do `expected.txt` antes do
   commit**: ele é o que o teste toma como certo. Os binários (`tipos.parquet`,
@@ -1137,6 +1173,7 @@ o `Describe` lê a mensagem na cultura invariante.
 | Arquivo | Papel |
 |---|---|
 | `src/Acrux.Core/DataFrameProvider.cs` | Detecção de formato pelo conteúdo, conversão para parquet, leitura via LazyFrame |
+| `src/Acrux.Core/CsvExport.cs` | Um plano gravado como CSV para o Excel desta máquina: o formato regional (`CsvConvention`), o BOM, as datas que o Excel reconhece, o fuso na hora local, os tipos que o CSV não guarda |
 | `src/Acrux.Core/CsvSource.cs` | Como um CSV é lido, à parte do destino: codificação, cabeçalho e separador, vírgula decimal, a amostra de tipos com a nova tentativa e o erro com o separador |
 | `src/Acrux.Core/FilterEngine.cs` | Filtros via Polars (distintos, máscara e contagem), todos recebendo o filtro como `Expr` |
 | `src/Acrux.Core/FilterChoice.cs` | As marcações do filtro de uma coluna, sem tela: o que o usuário mudou sobre a base, e o filtro que o OK aplica ("só esses" ou "todos, menos esses") |
@@ -1452,6 +1489,19 @@ o `Describe` lê a mensagem na cultura invariante.
   mensagem. Formato conferido na 1.0.1 com `select`, `filter` e `group_by`
   de coluna inexistente e com texto + número. Erro sem plano (um `Cast`
   impossível, por exemplo) sai igual.
+- **Na 1.0.1, `QuoteStyle.Necessary` e `Always` estão trocados** (probe,
+  2026-12-06, no `SinkCsv` e no `WriteCsv`): o `Necessary`, que é o padrão,
+  põe aspas em todo campo, e um nulo sai `""`, que o Polars, o Acrux
+  incluído, lê de volta como texto vazio. O `Always` dá o "só onde precisa".
+  O `CsvExport` passa `Always`; **a 1.1.0 corrigiu** (conferido), então, ao
+  subir a versão, troque para `Necessary` (o smoke test acusa: todo campo do
+  CSV de saída passaria a vir entre aspas). O `NonNumeric` e o `Never` saem
+  certos nas duas. Quem lê o arquivo de volta para conferir: o
+  `File.ReadAllText` do .NET tira o BOM sem avisar; leia os bytes.
+- **O `SinkCsv` escreve a hora de uma coluna com fuso no fuso dela**, sem o
+  fuso (com um `datetimeFormat` sem `%z`), e recusa binário ("cannot be
+  written to CSV"), lista ("does not support nested data") e duração. O
+  `%.f` do formato só escreve a fração de segundo quando ela existe.
 - **Erro de leitura de CSV traz dicas do Python** (`infer_schema_length`,
   `schema_overrides`, `null_values`, que o Acrux não tem) entre a primeira
   linha e o erro do próprio leitor, e repete o valor três vezes: numa linha
