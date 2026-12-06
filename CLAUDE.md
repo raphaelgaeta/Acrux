@@ -51,6 +51,24 @@ Erros saem em uma linha com código 1, sem o plano que o Polars anexa
 sai com código 2. `acrux version` diz qual commit está
 instalado (ver "Deploy de teste do CLI" abaixo).
 
+**`open gui <arquivo>`** (desenho do dono, 2026-12-06; o `gui` deixa lugar
+para um `open tui` quando houver a interface de terminal) abre o arquivo no
+app de janela e volta na hora, com código 0. O app é outro programa, que
+recebe o arquivo como argumento, como no duplo clique; o CLI não referencia
+o Avalonia. Ele procura o app a partir da própria pasta, onde cada
+instalação o põe:
+- **Windows:** a pasta de cima (o setup põe o CLI em `{app}\cli`);
+- **RPM e `.deb`:** a pasta irmã (`<lib>/acrux-cli` ao lado de `<lib>/acrux`);
+- **`install.sh`:** `$XDG_DATA_HOME/acrux`, ou `~/.local/share/acrux`.
+
+O zip só do CLI não tem o app: o comando diz onde procurou e sai com 1.
+Medido num terminal de verdade (um bash interativo num pseudoterminal,
+fechado logo depois), também com o comando dentro de um script: o app
+continua aberto, então não precisa de `setsid`. Ele herda o terminal como
+entrada e saída de erro, mas o app de janela não escreve nelas. O smoke test
+só cobre o que não depende do app instalado (o teste dos `.deb` o tem): o
+arquivo que não existe e o `open tui`, que ainda é uso errado.
+
 **`convert <arquivo> --to <parquet|csv> --output <arquivo> [--table
 <nome>]`** (desenho do dono, 2026-12-05 e 06) grava o arquivo como os outros
 comandos o leem (tipos, datas, codificação), pelo `EnsureParquetAsync`:
