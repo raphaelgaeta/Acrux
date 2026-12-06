@@ -868,6 +868,18 @@ quem lê o arquivo primeiro depois do boot.
 - **Os arquivos são gerados com semente fixa** (`make_stress_parquet.py`,
   `make_messy_files.py`), com o SHA-256 no `bench/README.md`: o original dos
   GIFs não tem gerador. Ficam fora do repositório (9 GB).
+- **Os arquivos maiores** (`make_scale_series.py`, desenho do dono,
+  2026-11-22): o de 700 colunas com 50M linhas (90 GB, 12,5 min) e os de 10
+  colunas com 200M e 500M (5 e 13 GB). Cada um é o menor esticado: as 5M
+  primeiras linhas do de 50M são o de 5M, valor a valor (conferido row group
+  por row group). Os estreitos são o jeito barato de passar de 50M: uma
+  coluna deles é tão longa quanto a de um arquivo de 700 colunas com tantas
+  linhas, que no 500M ocuparia ~900 GB. Grava `.partial` e só renomeia no
+  fim, e confere o disco antes de cada arquivo. **O gerador de 700 colunas
+  pede ~18 GB de memória** (8 row groups de ~1 GB em voo, cada um copiado do
+  worker para o processo principal; o comentário antigo dizia 0,4 GB); o de
+  10 colunas, 0,6 GB. Medido pela memória anônima do cgroup: o pico da unit
+  (20 GB) inclui o cache da escrita.
 - **Cada ferramenta no seu melhor uso, mais o que se digita primeiro.**
   Quando uma estoura, as variantes de especialista entram também (`top_k`,
   streaming, laço por row group). Ler o CSV "certo" é com o formato da data

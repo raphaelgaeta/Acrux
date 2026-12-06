@@ -6,9 +6,11 @@ types: i32, i64, f64, f32, a 20-value category with 2% nulls, a text with
 ZSTD, row groups of 200,000 rows.
 
 Fixed seeds, one per column per row group: every run writes the same values,
-in any order, and the row groups are made in parallel.
+in any order, and the row groups are made in parallel. A longer file starts
+with the rows of the shorter one (make_scale_series.py writes the bigger
+ones). The file is written as <out>.partial and renamed when complete.
 Usage: python3 make_stress_parquet.py <out.parquet> [--rows N] [--columns N]   (needs numpy and pyarrow)"""
-import argparse, os, sys
+import argparse, os, sys, time
 from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pyarrow as pa
@@ -54,20 +56,34 @@ def row_group(args):
     group, rows, columns = args
     return pa.Table.from_arrays([column(k, group, rows) for k in range(columns)], schema=schema(columns))
 
+def clock(seconds):
+    s = round(seconds)   # rounded first: 119.6 s is "2 min 00 s", not "1 min 60 s"
+    return f"{s // 60} min {s % 60:02d} s"
+
+def write(out, rows, columns):
+    """Writes <out>.partial and renames it only when complete: an interrupted run leaves nothing that looks finished."""
+    jobs = [(g, min(GROUP, rows - g * GROUP), columns) for g in range((rows + GROUP - 1) // GROUP)]
+    workers = min(8, os.cpu_count())
+    partial, began = out + ".partial", time.monotonic()
+    with pq.ParquetWriter(partial, schema(columns), compression="zstd") as w, ProcessPoolExecutor(workers) as pool:
+        # A batch at a time. A row group of 700 columns is ~1 GB, copied on its way from the worker:
+        # the wide file needs ~18 GB of memory, the 10-column one 0.6 GB (measured).
+        for start in range(0, len(jobs), workers):
+            for n, table in enumerate(pool.map(row_group, jobs[start:start + workers]), start + 1):
+                w.write_table(table, row_group_size=GROUP)
+                spent = time.monotonic() - began
+                print(f"\rrow group {n}/{len(jobs)}, {clock(spent)}, ~{clock(spent / n * (len(jobs) - n))} left ",
+                      end="", file=sys.stderr, flush=True)
+    os.replace(partial, out)
+    print(f"\n{out}: {os.path.getsize(out) / 1e9:.2f} GB in {clock(time.monotonic() - began)}", file=sys.stderr)
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("out")
     p.add_argument("--rows", type=int, default=5_000_000)
     p.add_argument("--columns", type=int, default=700)
     a = p.parse_args()
-    jobs = [(g, min(GROUP, a.rows - g * GROUP), a.columns) for g in range((a.rows + GROUP - 1) // GROUP)]
-    workers = min(8, os.cpu_count())
-    with pq.ParquetWriter(a.out, schema(a.columns), compression="zstd") as w, ProcessPoolExecutor(workers) as pool:
-        for start in range(0, len(jobs), workers):   # a batch at a time: a row group is ~0.4 GB in memory
-            for n, table in enumerate(pool.map(row_group, jobs[start:start + workers]), start + 1):
-                w.write_table(table, row_group_size=GROUP)
-                print(f"\rrow group {n}/{len(jobs)}", end="", file=sys.stderr, flush=True)
-    print(f"\n{a.out}: {os.path.getsize(a.out) / 1e9:.2f} GB", file=sys.stderr)
+    write(a.out, a.rows, a.columns)
 
 if __name__ == "__main__":
     main()
