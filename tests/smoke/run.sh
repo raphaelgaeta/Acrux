@@ -124,6 +124,10 @@ show() {
     run convert convertido.parquet --to csv --output de_parquet.csv
     show de_parquet.csv
     run convert tipos.parquet --to csv --output tipos.csv                    # binary, list, duration
+    # open gui starts the window app, which only some installs have (the .deb
+    # test does): only what doesn't depend on it is tested here
+    run open gui nao_existe.csv
+    run open tui vendas.csv
 } > "$work/actual.txt"
 
 if [[ ${2:-} == --update ]]; then

@@ -22,6 +22,7 @@ try
         ["filter", var file, var column, "--last", var span] => await FilterLast(file, column, span, 10),
         ["filter", var file, var column, "--last", var span, "-n", var n] when int.TryParse(n, out var rows) && rows > 0 => await FilterLast(file, column, span, rows),
         ["convert", var file, .. var rest] when TryConvertOptions(rest, out var to, out var output, out var table) => await ConversionTask(file, to, output, table),
+        ["open", "gui", var file] => OpenGui(file),
         _ => Usage(),
     };
 }
@@ -644,8 +645,46 @@ static async Task<string[]> ColumnNamesAsync(string file)
 
 static int Usage()
 {
-    Console.Error.WriteLine("usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>]");
+    Console.Error.WriteLine("usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>] | acrux open gui <file>");
     return 2;
+}
+
+// The window app is another program, which takes the file as its argument
+// (like a double click): started and left running, the command returns at
+// once. "gui" leaves room for an "open tui" later.
+static int OpenGui(string file)
+{
+    var path = Path.GetFullPath(file);
+    if (!File.Exists(path))
+        throw new FileNotFoundException($"Could not find file '{path}'.", path);   // the other commands' words
+
+    var places = GuiPlaces();
+    var app = places.FirstOrDefault(File.Exists);
+    if (app is null)
+    {
+        Console.Error.WriteLine($"acrux: the window app isn't installed where this command looks: {string.Join(", ", places)}");
+        return 1;
+    }
+
+    var start = new System.Diagnostics.ProcessStartInfo(app) { UseShellExecute = false };
+    start.ArgumentList.Add(path);
+    using var _ = System.Diagnostics.Process.Start(start);
+    return 0;
+}
+
+// Where each install puts the window app, from this command's own folder:
+// the Windows setup has the CLI in {app}\cli; the RPM and the .deb, in
+// <lib>/acrux-cli next to <lib>/acrux; install.sh, in XDG_DATA_HOME/acrux.
+static string[] GuiPlaces()
+{
+    var here = AppContext.BaseDirectory;
+    if (OperatingSystem.IsWindows())
+        return [Path.GetFullPath(Path.Combine(here, "..", "Acrux.exe"))];
+
+    var data = Environment.GetEnvironmentVariable("XDG_DATA_HOME") is { } xdg && Path.IsPathRooted(xdg)   // the spec ignores a relative one
+        ? xdg
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "share");
+    return [Path.GetFullPath(Path.Combine(here, "..", "acrux", "Acrux")), Path.Combine(data, "acrux", "Acrux")];
 }
 
 // A request the command can't carry out as given: the reason, and the usage error's code
