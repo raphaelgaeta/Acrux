@@ -52,7 +52,7 @@ sai com código 2. `acrux version` diz qual commit está
 instalado (ver "Deploy de teste do CLI" abaixo).
 
 Três projetos sob `src/`, agregados pelo `Acrux.sln` da raiz: `Acrux.Core`
-(net10.0, sem UI — `ColumnCache`, `DataFrameProvider`, `FilterChoice`, `FilterEngine`,
+(net10.0, sem UI — `ColumnCache`, `CsvSource`, `DataFrameProvider`, `FilterChoice`, `FilterEngine`,
 `MemoryBudget`, `NativeHeap`, `PlanOrder`, `PolarsTableAdapter`, `ScriptHost`,
 `Session`, `SystemMemory`, `TextDates`, `TimeFilter`), `Acrux.Avalonia`
 (net10.0, o app de janela, com `AssemblyName` `Acrux`: o executável é o
@@ -913,10 +913,10 @@ do Excel, validado por probe) → SQLite: a tabela escolhida vira parquet
 temporário por leitura tipada para Arrow + `FromArrow` + `WriteParquet`
 (conexão só leitura, sem pool; materializa durante a conversão; ver
 armadilha de tipagem abaixo) → CSV é convertido **uma única vez**
-para parquet temporário (`DataFrameProvider.EnsureParquetAsync`: valida UTF-8
-por amostra e transcodifica cp1252/UTF-16 se preciso — ver armadilha abaixo —,
-o cabeçalho e o separador pelo `SniffCsv` (ver armadilha abaixo),
-`decimalComma` farejado nos dados, `ScanCsv` →
+para parquet temporário (`DataFrameProvider.EnsureParquetAsync`, lendo pelo
+`CsvSource`: valida UTF-8 por amostra e transcodifica cp1252/UTF-16 se
+preciso — ver armadilha abaixo —, o cabeçalho e o separador pelo `SniffCsv`
+(ver armadilha abaixo), `decimalComma` farejado nos dados, `ScanCsv` →
 `SinkParquet` streaming com `tryParseDates` **desligado**, e depois
 `TextDates.ConvertParquet` reconhece as datas em texto; temp em
 `%TEMP%\Acrux` ou `/tmp/Acrux`, apagado na troca/fechamento pela `Session`) —
@@ -927,6 +927,24 @@ metadados) → a grade desenhada com **todas** as colunas, sem nada por linha
 abaixo). O botão "Columns" (`ColumnChoice`) esconde e mostra colunas: a
 escondida fica na grade no seu índice, sem largura, para o índice da coluna
 na grade ser sempre o do arquivo.
+
+**A leitura do CSV é um módulo à parte** (`CsvSource`, desenho aprovado em
+2026-12-05). O bloco vivia dentro do `EnsureParquetAsync`, preso ao destino
+(um parquet em `/tmp/Acrux`), e uma conversão para outro lugar teria de
+repeti-lo. O `CsvSource.Open` decide como ler (a cópia em UTF-8, o
+`SniffCsv`, a vírgula decimal); o `Write(saída, (lf, saída) => …)` roda a
+escrita sobre o plano. Duas regras da forma:
+- **um plano, nunca um `DataFrame`:** o `DataFrame` poria o CSV inteiro na
+  memória; o plano grava em streaming (`SinkParquet`, `SinkCsv`, `SinkIpc`,
+  `SinkJson`);
+- **o plano só existe dentro do `Write`:** um tipo que a amostra errou só
+  falha quando o plano roda, no sink, então a nova tentativa com 1M linhas,
+  a troca da vírgula decimal e a mensagem com o separador envolvem a
+  escrita. Uma função que só devolvesse o `LazyFrame` deixaria isso para
+  cada destino.
+
+Uma conversão grava ao lado da saída, não no `/tmp`: no Fedora, por padrão,
+ele é tmpfs, ou seja, memória.
 
 **O cache de colunas** (`ColumnCache`, desenho aprovado em 2026-11-10): o
 grid abre o arquivo inteiro, de qualquer largura. Antes, abrir as 700
@@ -1096,6 +1114,7 @@ o `Describe` lê a mensagem na cultura invariante.
 | Arquivo | Papel |
 |---|---|
 | `src/Acrux.Core/DataFrameProvider.cs` | Detecção de formato pelo conteúdo, conversão para parquet, leitura via LazyFrame |
+| `src/Acrux.Core/CsvSource.cs` | Como um CSV é lido, à parte do destino: codificação, cabeçalho e separador, vírgula decimal, a amostra de tipos com a nova tentativa e o erro com o separador |
 | `src/Acrux.Core/FilterEngine.cs` | Filtros via Polars (distintos, máscara e contagem), todos recebendo o filtro como `Expr` |
 | `src/Acrux.Core/FilterChoice.cs` | As marcações do filtro de uma coluna, sem tela: o que o usuário mudou sobre a base, e o filtro que o OK aplica ("só esses" ou "todos, menos esses") |
 | `src/Acrux.Core/ColumnCache.cs` | As colunas de uma tabela (o arquivo ou o resultado de um script), lidas quando chegam à tela |
@@ -1295,7 +1314,7 @@ o `Describe` lê a mensagem na cultura invariante.
   falha com um float na linha 200.001 (probe, 2026-11-08), nem na 1.1.0
   (`ReadCsv` também). A causa está no shim: com o valor nulo, ele não chama
   `with_infer_schema_length`, e o Polars fica nas suas 100 linhas
-  (ErrorLSC/Polars.NET #36, 2026-11-10). Estratégia do app (EnsureParquetAsync): amostra de 10k (~235 ms em
+  (ErrorLSC/Polars.NET #36, 2026-11-10). Estratégia do app (`CsvSource.Write`): amostra de 10k (~235 ms em
   104 MB) + retry com 1M (~15 s) só quando falha. `decimalComma` errado NÃO
   dá erro — a coluna vira string silenciosamente; por isso a convenção
   decimal é farejada nos dados e, no retry, o valor ofensor da mensagem de
@@ -1305,7 +1324,7 @@ o `Describe` lê a mensagem na cultura invariante.
   (Windows-1252, o formato do "Salvar como CSV" sem UTF-8) falha com
   "invalid utf-8 sequence". O enum `CsvEncoding` só tem `UTF8` e `LossyUTF8`,
   e o lossy **troca acentos por �** (validado) — não usar. A solução é a
-  transcodificação streaming em `EnsureParquetAsync` (cp1252 sem BOM,
+  transcodificação streaming no `CsvSource.Open` (cp1252 sem BOM,
   UTF-16 via BOM). No net10.0 o `CodePagesEncodingProvider` já vem no
   framework — o pacote `System.Text.Encoding.CodePages` é desnecessário
   (aviso NU1510 se adicionado).
@@ -1417,7 +1436,7 @@ o `Describe` lê a mensagem na cultura invariante.
   2026-12). O `PolarsErrors.Brief` deixa a primeira linha e o erro do leitor,
   numa linha, com os trechos entre crases cortados em 60 caracteres e as
   quebras dentro deles como `↵` (uma aspa solta faz o leitor seguir pelas
-  linhas seguintes). O `EnsureParquetAsync` acrescenta o separador usado
+  linhas seguintes). O `CsvSource.Write` acrescenta o separador usado
   ("Reading as CSV separated by ';': …"), e um erro de estrutura (`invalid csv
   file`) não dispara mais a nova tentativa com 1M linhas, que falhava igual.
 - **O separador do CSV vinha da primeira linha** (até 2026-12): a mais
