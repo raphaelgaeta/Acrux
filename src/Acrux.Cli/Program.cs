@@ -21,6 +21,7 @@ try
         ["values", var file, var column, .. var rest] when TryOptions(rest, out var where, out var n, out var contains) => await ShowValues(file, column, where, n ?? 100, contains),
         ["filter", var file, var column, "--last", var span] => await FilterLast(file, column, span, 10),
         ["filter", var file, var column, "--last", var span, "-n", var n] when int.TryParse(n, out var rows) && rows > 0 => await FilterLast(file, column, span, rows),
+        ["convert", var file, .. var rest] when TryConvertOptions(rest, out var to, out var output, out var table) => await ConversionTask(file, to, output, table),
         _ => Usage(),
     };
 }
@@ -107,6 +108,144 @@ static async Task<int> ShowColumns(string file)
             throw new NotSupportedException($"The CLI has no reading route for {format}.");
     }
     return 0;
+}
+
+// acrux convert: the file as the other commands read it (types, dates,
+// encoding), written to a file of its own
+static async Task<int> ConversionTask(string file, string extension, string output, string? table)
+{
+    var format = DataFrameProvider.DetectFormat(file);
+    var inputExtension = format switch
+    {
+        SourceFormat.Parquet => "parquet",
+        SourceFormat.Csv => "csv",
+        SourceFormat.Excel => "xlsx",
+        SourceFormat.Sqlite => "sqlite",
+        _ => throw new NotSupportedException($"The CLI has no reading route for {format}."),
+    };
+
+    var to = extension.ToLowerInvariant();
+    // refused, not "done": a script that goes on to read the output would find
+    // nothing there. CSV to CSV is a conversion: to this machine's regional format.
+    if (inputExtension == to && to != "csv")
+        return Refuse($"the input is already {inputExtension}: there is nothing to convert");
+
+    switch (to)
+    {
+        case "parquet":
+        case "csv":
+            return PickTable(file, format, table, out var index) is { } why
+                ? Refuse(why)
+                : await ConvertInto(file, output, index, to);
+        default:
+            return Refuse($"no conversion from {inputExtension} to {extension} (so far: to parquet or csv)");
+    }
+}
+
+// One sheet or table per output, the way every command answers per table:
+// joined, tables gave numbers that meant nothing, and the same column with two
+// types in two tables fails. A file with only one needs no --table. Returns
+// why the choice is refused, or null.
+static string? PickTable(string file, SourceFormat format, string? table, out int index)
+{
+    index = 0;
+    if (format is not (SourceFormat.Excel or SourceFormat.Sqlite))
+        return table is null ? null : "--table picks a sheet of an xlsx or a table of a SQLite database; this file is one table";
+
+    var names = DataFrameProvider.GetTableNames(file);
+    var (kinds, kind) = format == SourceFormat.Excel ? ("sheets", "sheet") : ("tables and views", "table or view");
+    if (table is null)
+        return names.Length > 1 ? $"{file} has {names.Length} {kinds} ({string.Join(", ", names)}): pick one with --table <name>" : null;
+
+    // case-insensitive, like SQLite; Excel doesn't allow two sheets that differ only in case either
+    index = System.Array.FindIndex(names, n => n.Equals(table, StringComparison.OrdinalIgnoreCase));
+    return index >= 0 ? null : $"{file} has no {kind} named {table}; it has: {string.Join(", ", names)}";
+}
+
+// Written into a work folder next to the output (<output>.partial) and moved
+// onto the output only when complete: a conversion that fails or is stopped
+// leaves the file that was there, and never one that looks finished. The
+// folder also holds the conversion's own temporaries (the UTF-8 copy of a
+// cp1252 CSV, the rewrite that converts the dates) on the output's disk: on
+// Fedora, /tmp is tmpfs, i.e. memory. `to` is "parquet" or "csv".
+static async Task<int> ConvertInto(string file, string output, int tableIndex, string to)
+{
+    var target = Path.GetFullPath(output);
+    var sameName = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    if (string.Equals(target, Path.GetFullPath(file), sameName))
+        return Refuse("the output is the input file: the conversion would write over the file it reads");
+    if (Directory.Exists(target))
+        return Refuse($"the output is a folder; name the file, e.g. {Path.Combine(output, Path.GetFileNameWithoutExtension(file) + "." + to)}");
+    var folder = Path.GetDirectoryName(target)!;
+    if (!Directory.Exists(folder))
+        throw new DirectoryNotFoundException($"The output's folder doesn't exist: {folder}");
+
+    var work = target + ".partial";
+    if (Path.Exists(work))
+        throw new IOException($"{work} is in the way: another conversion to this file is running, or one was stopped. Delete it and try again.");
+    Directory.CreateDirectory(work);
+
+    // Ctrl+C still ends the process (the native write can't be stopped), but takes the work folder with it
+    ConsoleCancelEventHandler onCancel = (_, _) => DeleteFolder(work);
+    Console.CancelKeyPress += onCancel;
+    try
+    {
+        // The app's own route. An xlsx column that mixes text and numbers
+        // still fails in ReadExcel, here as in the app (the header and the
+        // types of an xlsx wait for their own design).
+        var (parquet, _) = await DataFrameProvider.EnsureParquetAsync(file, tableIndex: tableIndex, workDir: work);
+        if (to == "parquet")
+        {
+            File.Move(parquet, target, overwrite: true);
+            return 0;
+        }
+
+        // the parquet is the input itself when it came as parquet: read, never moved
+        using var plan = LazyFrame.ScanParquet(parquet);
+        if (CsvExport.UnwritableColumns(plan) is { Length: > 0 } cannot)
+            return Refuse($"a CSV can't hold {string.Join(", ", cannot)}; parquet keeps them");
+        var convention = CsvConvention.ForThisMachine();
+        var zone = CsvExport.LocalZone();
+        var csv = Path.Combine(work, Path.GetFileName(target));
+        int zoned = CsvExport.Write(plan, csv, convention, zone);
+        File.Move(csv, target, overwrite: true);
+
+        // what came out, for whoever reads it with something other than Excel or Acrux
+        Console.Error.WriteLine($"acrux: separated by '{convention.Separator}' with decimal "
+            + (convention.DecimalComma ? "comma" : "point") + $", the {convention.CultureName} regional format"
+            + (zoned > 0 ? $"; zoned times in local time ({zone})" : ""));
+        const long ExcelRows = 1_048_575;   // 1,048,576 rows, the header included
+        var rows = await FilterEngine.CountRowsAsync(parquet);   // from the parquet's metadata
+        if (rows > ExcelRows)
+            Console.Error.WriteLine(string.Create(CultureInfo.InvariantCulture,
+                $"acrux: {rows:N0} rows: Excel opens only the first {ExcelRows:N0}"));
+        return 0;
+    }
+    finally
+    {
+        Console.CancelKeyPress -= onCancel;
+        DeleteFolder(work);
+    }
+
+    static void DeleteFolder(string path)
+    {
+        try { Directory.Delete(path, recursive: true); }
+        catch (IOException) { }                  // gone already, or a file still open (Windows)
+        catch (UnauthorizedAccessException) { }
+    }
+}
+
+// --to and --output once each, --table at most once, in any order
+static bool TryConvertOptions(string[] args, out string to, out string output, out string? table)
+{
+    var given = new Dictionary<string, string>();
+    bool ok = args.Length % 2 == 0;
+    for (int i = 0; ok && i < args.Length; i += 2)
+        ok = args[i] is "--to" or "--output" or "--table" && given.TryAdd(args[i], args[i + 1]);
+    to = given.GetValueOrDefault("--to", "");
+    output = given.GetValueOrDefault("--output", "");
+    table = given.GetValueOrDefault("--table");
+    return ok && to.Length > 0 && output.Length > 0;
 }
 
 // Without --where, parquet answers from its metadata: no data is read.
@@ -505,6 +644,13 @@ static async Task<string[]> ColumnNamesAsync(string file)
 
 static int Usage()
 {
-    Console.Error.WriteLine("usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version");
+    Console.Error.WriteLine("usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>]");
+    return 2;
+}
+
+// A request the command can't carry out as given: the reason, and the usage error's code
+static int Refuse(string why)
+{
+    Console.Error.WriteLine($"acrux: {why}");
     return 2;
 }

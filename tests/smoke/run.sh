@@ -41,10 +41,19 @@ cd "$work" || exit 1
 base=$(basename "$work" | sed 's/[.]/\\./g')
 masks=(-e 's/^from .* to .* \(--last/from <since> to <now> (--last/' -e "s|$work|<work>|g"
        -e "s|[A-Za-z]:\\\\[^']*\\\\$base\\\\|<work>/|g")
+# A CSV is written in the regional format (CsvConvention): pt-BR, given to
+# acrux alone, so the script's own tools keep theirs. .NET on Windows ignores
+# LANG: there the system's format must be pt-BR (CI sets it, Set-Culture).
 run() {
     printf '$ acrux %s\n' "$*"
-    "$acrux" "$@" 2>&1 | tr -d '\r' | sed -E "${masks[@]}"
+    env -u LC_ALL -u LC_MESSAGES -u LC_NUMERIC LANG=pt_BR.UTF-8 "$acrux" "$@" 2>&1 | tr -d '\r' | sed -E "${masks[@]}"
     printf '[exit %d]\n\n' "${PIPESTATUS[0]}"
+}
+# a file convert wrote: its first three bytes (the BOM) and its text
+show() {
+    printf -- '--- %s, first bytes:%s\n' "$1" "$(head -c3 "$1" | od -An -tx1)"
+    tail -c +4 "$1" | tr -d '\r'
+    printf '\n'
 }
 
 {
@@ -90,6 +99,30 @@ run() {
     run rows vendas.csv --where produto
     run head nao_existe.csv
     run head vendas.csv -n 0
+    # convert: one sheet or table per output, to parquet or to a CSV in the
+    # regional format (here pt-BR: ';', decimal comma, UTF-8 with BOM)
+    run convert vendas.csv --to parquet --output convertido.parquet
+    run schema convertido.parquet
+    run convert convertido.parquet --to parquet --output outro.parquet
+    run convert vendas.csv --to parquet --output vendas.csv
+    run convert vendas.csv --to parquet --output .
+    run convert vendas.csv --to json --output vendas.json
+    run convert vendas.csv --to parquet
+    run convert planilha.xlsx --to parquet --output planilha.parquet
+    run convert planilha.xlsx --to parquet --output planilha.parquet --table estoque
+    run head planilha.parquet
+    run convert banco.db --to parquet --output banco.parquet --table nada
+    run convert vendas.csv --to parquet --output vendas.parquet --table vendas
+    run convert vendas.csv --to csv --output saida.csv
+    show saida.csv
+    run schema saida.csv
+    run convert ansi.csv --to csv --output ansi_utf8.csv
+    show ansi_utf8.csv
+    run convert banco.db --to csv --output mensagens.csv --table mensagens   # zoned: local time
+    show mensagens.csv
+    run convert convertido.parquet --to csv --output de_parquet.csv
+    show de_parquet.csv
+    run convert tipos.parquet --to csv --output tipos.csv                    # binary, list, duration
 } > "$work/actual.txt"
 
 if [[ ${2:-} == --update ]]; then

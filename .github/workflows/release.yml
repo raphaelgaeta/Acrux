@@ -174,12 +174,14 @@ jobs:
           New-Item -ItemType Directory -Force pkg-cli/acrux-cli | Out-Null
           Copy-Item -Recurse out-cli/* pkg-cli/acrux-cli/
           Compress-Archive -Path pkg-cli/acrux-cli -DestinationPath acrux-cli-${{ needs.version.outputs.label }}-win-x64.zip
-      # .NET on Windows ignores TZ, so the runner's own zone stands in for the
-      # one the expected output was written in (the runner is disposable)
+      # .NET on Windows ignores TZ and LANG, so the runner's own zone and
+      # regional format stand in for the ones the expected output was written
+      # in (the runner is disposable); both hold for the installer's run below
       - name: "Command line: the smoke test, on Windows"
         shell: bash
         run: |
           tzutil //s "E. South America Standard Time"   # //: Git Bash turns /s into a path
+          powershell -NoProfile -Command "Set-Culture pt-BR"   # the CSV's separator and decimal
           choco install sqlite -y --no-progress > /dev/null
           bash tests/smoke/run.sh out-cli/acrux.exe
       - name: Publish the desktop app (single file, self-contained)

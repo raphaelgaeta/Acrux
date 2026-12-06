@@ -303,6 +303,7 @@ order | shipped    | code
 | `head <file> [-n N]` | The first rows (5 by default) |
 | `column <file> <name> [-n N]` | One column's first values (10 by default) |
 | `filter <file> <column> --last <span> [-n N]` | Rows from the last span, newest first |
+| `convert <file> --to parquet\|csv --output <file> [--table <name>]` | The file as the other commands read it, written to a file of its own: one sheet or table per output |
 | `version` | The commit a deployed build came from (`scripts/deploy-cli.sh`) |
 
 Spans follow `journalctl` and systemd: `30min`, `1h 30min`, `2 days`, `1M`
@@ -311,6 +312,14 @@ stay out. `--where col=value` keeps the rows whose column, as text, is that
 value — the same text `values` prints. Repeat it: the same column again is an
 OR, another column an AND, and `col=` matches empty cells. Errors are one line
 with exit code 1; a usage error exits with 2.
+
+`convert` writes a CSV the way Excel on this machine opens it in columns with
+a double click: the regional format's list separator and decimal (`;` and a
+decimal comma in Portuguese, `,` and a point in English), UTF-8 with a BOM,
+dates as `2026-12-06 10:30:00`, zoned times in local time. Acrux reads it back
+on its own; pandas needs `sep=';', decimal=','`, and DuckDB
+`decimal_separator=','`, or the numbers come in as text. The output only
+replaces an existing file once it is complete.
 
 ## How it stays fast
 
