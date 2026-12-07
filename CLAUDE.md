@@ -929,6 +929,34 @@ GitHub, fora da `master`, com o levantamento e os números do spike.
   desse teste pelo harness, o processo caiu com uma exceção não tratada
   (SIGABRT), cuja mensagem se perdeu; não se repetiu em 14 rodadas. Falar
   passou a não poder derrubar o app (`try` no `Say`).
+- **A janela de filtro** (`FilterWindow`, desenho do dono, 2026-12-06): o
+  app com `--filter <arquivo>` abre só ela, sem a grade (`App.Mode`; quem
+  chama é o "Filter..." do menu do Explorer e o `open gui --filter` do CLI).
+  As colunas à esquerda, com busca (700 não cabem numa lista sem ela), o
+  tipo e o funil da grade nas filtradas; à direita, o próprio dropdown do
+  cabeçalho, com "Apply" e "Revert" no lugar de "OK" e "Cancel" (a janela
+  tem o Cancel dela); embaixo, as linhas que passam. A semântica é a dos
+  cabeçalhos, pela mesma `Session`: a mesma coluna é OU, outra é E, e a
+  lista de uma coluna ignora o filtro dela. Três botões:
+  - **Open in Acrux:** a `MainWindow(Session)` recebe a sessão da janela,
+    com os filtros e as linhas, sem converter nem ler de novo, e a janela
+    fecha. A grade vira a janela principal do app;
+  - **Export to...:** o "Salvar como" do sistema, na pasta do arquivo, com
+    `<nome>_filtered`, Parquet ou "CSV for Excel" (outra extensão é
+    recusada). O parquet sai pelo processo filho (`ParquetExport`: o próprio
+    app com `--export-job`, 2 threads) e o CSV em faixas, com o progresso
+    na barra, sempre pelo `ExportTarget`. Durante o export, o Cancel vira
+    "Stop export", que mata o processo filho (ou para entre duas faixas do
+    CSV) e apaga a pasta `.partial`; fechar a janela também para o export;
+  - **Cancel:** fecha, e o temporário da conversão vai junto.
+
+  Conferido por um harness do Avalonia headless no arquivo de 700 colunas
+  (2026-12-06): as 700 colunas listadas, 3 valores aplicados (834.175 de
+  5M linhas; 1.175 na coluna de 12 mil valores, o número do CLI), a grade
+  aberta com o filtro e a janela fechada; o app como processo filho com o
+  modo "todos, menos esses" (as 242.800 linhas da categoria que sobrou, sem
+  os nulos); o "Stop export" depois de 2 s, sem processo nem pasta sobrando.
+  O teste com o mouse, no Windows e no Linux, é do dono.
 - **Lacunas conhecidas:** a grade fala pelo anunciador, sem a navegação de
   tabela do leitor de tela; o tema Fluent não segue o alto contraste (acima);
   e o Ctrl+C recusa mais de 1 milhão de células, uma trava provisória até o
@@ -1320,8 +1348,9 @@ o `Describe` lê a mensagem na cultura invariante.
 | `src/Acrux.Avalonia/HighContrast.cs` | O alto contraste do sistema: o tema e as cores no Windows, a chave `contrast` do portal no Linux |
 | `src/Acrux.Avalonia/ErrorDialog.cs` | O erro que interrompe o pedido, numa janela, com a mensagem selecionável |
 | `src/Acrux.Avalonia/TerminalPanel.cs` | O terminal C#: o histórico, o código, Ctrl+Enter (ouvido no tunnel: a caixa de várias linhas trata o Enter), o limite de 1M linhas e "Undo step" |
-| `src/Acrux.Avalonia/Program.cs` | Entrada do app: as arenas do glibc, a limpeza de temporários órfãos, o arquivo recebido como argumento (duplo clique, "Abrir com") e `Environment.Exit(0)` |
+| `src/Acrux.Avalonia/Program.cs` | Entrada do app: as arenas do glibc, o processo filho do export (`--export-job`), a limpeza de temporários órfãos, o arquivo recebido como argumento (duplo clique, "Abrir com"), o modo `--filter` e `Environment.Exit(0)` |
 | `src/Acrux.Avalonia/MainWindow.cs` | A janela do app: abrir arquivo, a barra com a memória, a grade, o terminal, a costura dos filtros |
+| `src/Acrux.Avalonia/FilterWindow.cs` | A janela de filtro (`--filter`): as colunas, os valores da escolhida, as linhas que passam, "Open in Acrux" e "Export to..." |
 | `src/Acrux.Avalonia/FilterDropdown.cs` | O filtro do cabeçalho, como dropdown: os valores da coluna, a busca (no arquivo, numa lista cortada), "(Blanks)", o aviso de lista cortada |
 | `src/Acrux.Avalonia/ColumnChoice.cs` | O diálogo do botão "Columns": quais colunas a grade mostra |
 | `src/Acrux.Avalonia/TableChoice.cs` | Qual aba do xlsx ou tabela do SQLite abrir, quando há mais de uma |

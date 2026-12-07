@@ -20,7 +20,7 @@ internal sealed class MainWindow : Window
     // "Open with" (installer/acrux.iss): change one list, change them all
     private static readonly string[] Extensions = ["*.parquet", "*.csv", "*.xlsx", "*.db", "*.sqlite", "*.sqlite3"];
 
-    private readonly MemoryBudget _memory = new();
+    private readonly MemoryBudget _memory;
     private readonly DispatcherTimer _trimTimer = new() { Interval = TimeSpan.FromSeconds(5) };
     private readonly Button _open = new() { Content = "Open file", Margin = new Thickness(6, 4, 0, 4) };
     private readonly Button _columns = new() { Content = "Columns", IsEnabled = false, Margin = new Thickness(6, 4, 0, 4) };
@@ -47,8 +47,17 @@ internal sealed class MainWindow : Window
     private TableGrid? _grid;        // the file's: kept under a script's result, scroll and filters included
     private TableGrid? _resultGrid;  // a script's result, while one is shown
 
-    public MainWindow(string? file)
+    public MainWindow(string? file) : this(file, null) { }
+
+    /// <summary>
+    /// A file the filter window already opened ("Open in Acrux"): its
+    /// session, with the filters and the rows they keep, and its memory budget.
+    /// </summary>
+    public MainWindow(Session session) : this(null, session) { }
+
+    private MainWindow(string? file, Session? opened)
     {
+        _memory = opened?.Memory ?? new MemoryBudget();
         Title = "Acrux";
         Width = 1280;
         Height = 800;
@@ -85,7 +94,8 @@ internal sealed class MainWindow : Window
         };
         Opened += async (_, _) =>
         {
-            if (file is not null) await LoadAsync(file);
+            if (opened is not null) ShowSession(opened);
+            else if (file is not null) await LoadAsync(file);
         };
         Closed += (_, _) =>
         {
@@ -163,26 +173,7 @@ internal sealed class MainWindow : Window
                 _ => "Reading schema...",
             };
             var session = await Session.OpenAsync(path, _memory, table, new Progress<string>(message => _info.Text = message));
-            var old = _session;
-            _session = session;
-            var grid = new TableGrid(session.File);
-            grid.Status += message => _info.Text = $"{Info(session)}   ·   {message}";
-            grid.HeaderClicked += async (column, header) => await HeaderFilterAsync(column, header);
-            session.File.ColumnLoaded += (_, _, _) => UpdateMemory(session);
-            _filterPopup.IsOpen = false;   // a dropped file arrives without a click to close it
-            _gridHost.Content = grid;
-            _grid = grid;
-            _resultGrid = null;
-            _columns.IsEnabled = true;
-            _clearFilters.IsEnabled = false;
-            _terminalButton.IsEnabled = true;
-            _restore.IsVisible = false;
-            old?.Dispose();   // the old grids are off screen: their columns, a script's result and a copy can go
-
-            Title = $"{Path.GetFileName(path)} — Acrux";
-            _info.Text = Info(session);
-            UpdateMemory(session);
-            grid.FocusGrid();
+            ShowSession(session);
         }
         catch (Exception ex)
         {
@@ -193,6 +184,40 @@ internal sealed class MainWindow : Window
         {
             _open.IsEnabled = true;
         }
+    }
+
+    /// <summary>
+    /// An open session in the grid, with its filters (the filter window's),
+    /// in place of the one on screen, which is disposed.
+    /// </summary>
+    private void ShowSession(Session session)
+    {
+        var old = _session;
+        _session = session;
+        var grid = new TableGrid(session.File);
+        grid.Status += message => _info.Text = $"{Info(session)}   ·   {message}";
+        grid.HeaderClicked += async (column, header) => await HeaderFilterAsync(column, header);
+        session.File.ColumnLoaded += (_, _, _) => UpdateMemory(session);
+        _filterPopup.IsOpen = false;   // a dropped file arrives without a click to close it
+        _gridHost.Content = grid;
+        _grid = grid;
+        _resultGrid = null;
+        if (session.Filters.Count > 0)
+        {
+            grid.SetRows(session.Rows);
+            grid.SetFiltered(Enumerable.Range(0, session.File.Fields.Count)
+                .Where(c => session.Filters.ContainsKey(session.File.Fields[c].Name)));
+        }
+        _columns.IsEnabled = true;
+        _clearFilters.IsEnabled = session.Filters.Count > 0;
+        _terminalButton.IsEnabled = true;
+        _restore.IsVisible = false;
+        old?.Dispose();   // the old grids are off screen: their columns, a script's result and a copy can go
+
+        Title = $"{Path.GetFileName(session.SourcePath)} — Acrux";
+        _info.Text = Info(session);
+        UpdateMemory(session);
+        grid.FocusGrid();
     }
 
     private static string Info(Session session)

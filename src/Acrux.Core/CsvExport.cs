@@ -74,6 +74,13 @@ public static class CsvExport
     static readonly DataTypeKind[] Unwritable =
         [DataTypeKind.Binary, DataTypeKind.List, DataTypeKind.Array, DataTypeKind.Struct, DataTypeKind.Duration];
 
+    /// <summary>The columns of a parquet a CSV can't hold, as "name (type)".</summary>
+    public static string[] UnwritableColumns(string parquet)
+    {
+        using var plan = LazyFrame.ScanParquet(parquet);
+        return UnwritableColumns(plan);
+    }
+
     /// <summary>The columns a CSV can't hold, as "name (type)".</summary>
     public static string[] UnwritableColumns(LazyFrame plan) =>
         [.. plan.Schema.ToList().Where(c => Unwritable.Contains(c.Item2.Kind)).Select(c => $"{c.Item1} ({c.Item2})")];
