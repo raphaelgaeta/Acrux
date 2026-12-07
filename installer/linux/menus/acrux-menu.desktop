@@ -1,0 +1,21 @@
+[Desktop Entry]
+# Acrux in Dolphin's right-click menu (KDE): a submenu "Acrux" on the types
+# of acrux.desktop (change one list, change all). KF5 reads ServiceTypes,
+# KF6 the MimeType; both read share/kio/servicemenus (KF5 since 5.85).
+Type=Service
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+MimeType=application/vnd.apache.parquet;text/csv;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.sqlite3;
+Actions=open;filter;
+X-KDE-Submenu=Acrux
+X-KDE-Priority=TopLevel
+Icon=acrux
+
+[Desktop Action open]
+Name=Open in Acrux
+Icon=acrux
+Exec="@ACRUX@" %f
+
+[Desktop Action filter]
+Name=Filter...
+Icon=acrux
+Exec="@ACRUX@" --filter %f

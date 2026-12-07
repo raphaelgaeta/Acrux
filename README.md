@@ -42,8 +42,10 @@ The latest build is on the [Releases](https://github.com/raphaelgaeta/Acrux/rele
   folder on your `PATH`; like the app's zip, it needs the Visual C++ runtime.
 - **Linux app** — `Acrux-vX.Y.Z-linux-x64.tar.gz`: extract it and run
   `acrux/install.sh`. It installs Acrux for your user, no root needed, with a
-  menu entry and **Open with** for Parquet, CSV, xlsx and SQLite files;
-  `uninstall.sh`, next to it, removes it. A Parquet file opens in Acrux with
+  menu entry and **Open with** for Parquet, CSV, xlsx and SQLite files, and
+  an **Acrux** entry in the right-click menu of Nautilus, Dolphin and Nemo
+  (Nautilus needs `nautilus-python`, `python3-nautilus` on Debian and
+  Ubuntu); `uninstall.sh`, next to it, removes it. A Parquet file opens in Acrux with
   a double click unless another app already claims the type (LibreOffice
   Calc does since 26.2); the script prints how to switch.
 - **Command line, Linux** — `acrux-cli-vX.Y.Z-linux-x64.tar.gz` (Intel or AMD)
