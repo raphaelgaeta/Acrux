@@ -22,7 +22,7 @@ arch=$(dpkg --print-architecture)
 packages=("$debs"/acrux_*_"$arch".deb)
 [[ $arch == amd64 ]] && packages+=("$debs"/acrux-desktop_*_amd64.deb)
 extra=(sqlite3 tzdata diffutils)
-[[ $arch == amd64 ]] && extra+=(xvfb)
+[[ $arch == amd64 ]] && extra+=(xvfb procps)   # procps: pgrep, missing from Debian's images
 
 apt-get update -qq > /dev/null
 if [[ ${2:-} == --expect-refused ]]; then
