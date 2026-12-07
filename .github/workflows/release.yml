@@ -82,6 +82,7 @@ jobs:
           mkdir -p out/acrux/share
           cp installer/linux/install.sh installer/linux/uninstall.sh out/acrux/
           cp installer/linux/acrux-parquet.xml out/acrux/share/
+          cp -r installer/linux/menus out/acrux/share/
           cp assets/brand/acrux-icon.svg out/acrux/share/acrux.svg
           cp LICENSE out/acrux/
           cp assets/brand/NOTICE.md out/acrux/NOTICE-logo.md
@@ -100,8 +101,16 @@ jobs:
           cp tests/smoke/fixtures/tipos.parquet $RUNNER_TEMP/t.parquet
           gio info -a standard::content-type $RUNNER_TEMP/t.parquet | grep -q vnd.apache.parquet \
             || { echo "the parquet type is not registered"; exit 1; }
+          # the right-click menus, each starting this copy of the app
+          menus="nautilus-python/extensions/acrux.py kio/servicemenus/acrux-menu.desktop nemo/actions/acrux-open.nemo_action nemo/actions/acrux-filter.nemo_action"
+          for f in $menus; do
+            grep -q "$XDG_DATA_HOME/acrux/Acrux" $XDG_DATA_HOME/$f || { echo "the menu $f doesn't start the app"; exit 1; }
+          done
+          test -x $XDG_DATA_HOME/kio/servicemenus/acrux-menu.desktop
+          python3 -c 'import ast, sys; ast.parse(open(sys.argv[1]).read())' $XDG_DATA_HOME/nautilus-python/extensions/acrux.py
           $XDG_DATA_HOME/acrux/uninstall.sh
           test ! -e $XDG_DATA_HOME/acrux && test ! -e $XDG_DATA_HOME/applications/acrux.desktop
+          for f in $menus; do test ! -e $XDG_DATA_HOME/$f || { echo "uninstall left $f"; exit 1; }; done
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.rid }}

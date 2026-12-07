@@ -44,6 +44,14 @@ cp -r "$here/tests" "$work/"
 bash "$work/tests/smoke/run.sh" /usr/bin/acrux || exit 1
 
 if [[ $arch == amd64 ]]; then
+    # "Acrux" in the right-click menu of Nautilus, Dolphin and Nemo, starting the packaged app
+    for f in nautilus-python/extensions/acrux.py kio/servicemenus/acrux-menu.desktop \
+        nemo/actions/acrux-open.nemo_action nemo/actions/acrux-filter.nemo_action; do
+        grep -q /usr/bin/acrux-desktop "/usr/share/$f" || { echo "the right-click menu $f is missing or doesn't start the app" >&2; exit 1; }
+    done
+    dpkg-query -W -f '${Suggests}\n' acrux-desktop | grep -q python3-nautilus || { echo "acrux-desktop doesn't suggest python3-nautilus" >&2; exit 1; }
+    echo "the right-click menus are in place"
+
     Xvfb :99 -screen 0 1280x800x24 > /dev/null 2>&1 &
     sleep 2
     DISPLAY=:99 timeout 10 acrux-desktop "$work/tests/smoke/fixtures/tipos.parquet" > "$work/app.log" 2>&1

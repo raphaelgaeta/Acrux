@@ -273,7 +273,9 @@ roda o script depois de cada `dotnet publish` em pasta, sem rede:
   do `.iss` cria o ProgID `Acrux.DataFile` (`"Acrux.exe" "%1"`) e o põe no
   `OpenWithProgids` de `.parquet`, `.csv`, `.xlsx`, `.db`, `.sqlite` e
   `.sqlite3`, as extensões do `OpenDialogFilter` e do menu de contexto (o
-  `AppxManifest.xml` do `src/Acrux.COM`): mudou uma lista, mude as outras. É
+  `AppxManifest.xml` do `src/Acrux.COM`) e, em tipos MIME, do `.desktop` e
+  dos menus de clique direito do Linux (`installer/linux/menus`): mudou uma
+  lista, mude as outras. É
   por usuário (`HKA` = `HKCU` com `PrivilegesRequired=lowest`), e
   `ChangesAssociations=yes` avisa o Explorer na instalação e na remoção.
   - **Nenhum app se torna o padrão sozinho:** desde o Windows 8, só o
@@ -445,7 +447,8 @@ equivalente do setup por usuário do Windows, sem root:
 - **onde:** o app em `~/.local/share/acrux` (o `XDG_DATA_HOME`), o
   `acrux.desktop` (menu e "Abrir com" para parquet, CSV, xlsx e SQLite: os
   tipos MIME das extensões do `.iss`, os mesmos do `.desktop` do RPM e do
-  `.deb`; mudou uma lista, mude as outras), o
+  `.deb` e dos menus de clique direito, abaixo; mudou uma lista, mude as
+  outras), o
   ícone SVG da marca e o `acrux-parquet.xml`, que declara o
   `application/vnd.apache.parquet` (IANA, 2024; o `shared-mime-info` do
   Fedora 44 não o conhece) pela extensão e pela marca `PAR1`;
@@ -457,13 +460,48 @@ equivalente do setup por usuário do Windows, sem root:
   parquet** (conferido no `.desktop` dele): onde ele está instalado, o
   parquet continua com ele, e o script imprime o `xdg-mime default` para
   trocar. O SQLite, que ninguém abria, fica com o Acrux;
+- **o clique direito** (`installer/linux/menus`, desenho do dono,
+  2026-12-06): um "Acrux" com "Open in Acrux" e "Filter..." (o app com
+  `--filter`), num arquivo só, local, de um dos quatro tipos. Sem os
+  "Convert to…" do Windows: no Linux o CLI é outro pacote, e uma ação do
+  menu roda sem terminal, então o erro sumiria; a conversão é o "Export
+  to..." da janela de filtro. Quem desenha o menu é o gerenciador de
+  arquivos, e cada um tem o seu jeito:
+  - **Nautilus** (GNOME): uma extensão do `nautilus-python` (`acrux.py`),
+    com o submenu. Sem esse pacote (no Debian e no Ubuntu,
+    `python3-nautilus`), o Nautilus não a lê. Ele só lê extensões ao
+    subir: `nautilus -q`. Aceita as duas assinaturas do `get_file_items`
+    (Nautilus 43+ e o 42 do Ubuntu 22.04) e lança o app pelo
+    `GLib.spawn_async`, sem zumbi no Nautilus (a lição da extensão de PDF
+    do dono). Os scripts do Nautilus seriam mais simples, mas aparecem em
+    "Scripts" em todo arquivo, sem filtro de tipo;
+  - **Dolphin** (KDE): um service menu (`acrux-menu.desktop`) com
+    `X-KDE-Submenu`, em `share/kio/servicemenus` (o KF5 lê ali desde a
+    5.85; o Plasma 6 só lê o do usuário se ele for executável);
+  - **Nemo** (Cinnamon): duas ações (`.nemo_action`), sem submenu: o
+    Nemo não tem submenu por ação, então os nomes levam "Acrux", e o
+    `Quote=double` mantém um nome com espaço num argumento só;
+  - **Thunar** (XFCE) fica de fora: as ações dele vivem num arquivo só do
+    usuário (`uca.xml`), que nenhum instalador deve reescrever.
+
+  O `install-menus.sh <app> <share>` grava os quatro com o caminho do app:
+  o `install.sh` em `~/.local/share`, com o app da instalação; o RPM e o
+  `.deb` em `/usr/share`, com o `/usr/bin/acrux-desktop`. Conferido
+  (2026-12-06): a extensão, carregada contra a API do Nautilus 50 do laptop
+  (`Nautilus` 4.1), aparece em parquet e CSV, some em PDF, em pasta e com
+  dois arquivos, e entrega ao app o caminho com espaço e acento como um
+  argumento só; o `install.sh` e o `uninstall.sh` numa pasta descartável;
+  o `.deb` num Debian 13 e o RPM num Fedora 44 amd64 limpos. O clique de
+  verdade no Dolphin e no Nemo não foi testado (não há KDE nem Cinnamon
+  aqui);
 - **`uninstall.sh`** tira tudo, menos os padrões gravados no
   `mimeapps.list` (sem o `.desktop`, o desktop os ignora), e apaga o
   `${TMPDIR:-/tmp}/Acrux` se nenhum Acrux estiver aberto;
 - **teste:** com o `XDG_DATA_HOME` e o `XDG_CONFIG_HOME` numa pasta
   temporária, nunca no `~` do laptop, onde o `acrux.desktop` é da Yukidama.
   Conferido: o `desktop-file-validate`, o GIO reconhecendo o parquet com e
-  sem extensão, a remoção limpa. A CI repete isso a cada PR.
+  sem extensão, os menus de clique direito com o caminho do app, a remoção
+  limpa. A CI repete isso a cada PR.
 
 **O RPM pelo Copr** (`installer/rpm/acrux.spec` e `.copr/Makefile`, desenho
 aprovado em 2026-11-17). O Copr é o serviço de pacotes da comunidade do
@@ -506,6 +544,16 @@ Fedora: quem usa Fedora instala com `dnf copr enable` e `dnf install`.
   `rpm` não vê, porque é carregado em tempo de execução, entra como
   `Requires`: o `libicu` do .NET e as bibliotecas do X11 que o Avalonia
   carrega;
+- **os menus de clique direito** (ver "O pacote do Linux") entram no
+  `acrux-desktop` só quando o release os traz (`share/menus` no tarball; o
+  v0.3.3 não traz, e o Copr remonta o último publicado). Por isso a lista
+  de arquivos do pacote é gerada no `%install` (`desktop.list`), com a
+  entrada do menu de aplicativos sempre: o rpm recusa uma lista vazia. As
+  pastas dos gerenciadores são do pacote também, porque eles podem não
+  estar instalados. `Recommends: (nautilus-python if nautilus)`: só onde há
+  Nautilus, para um KDE não ganhar as bibliotecas do GNOME. Conferido
+  (2026-12-06) com o tarball da CI com e sem menus, e instalado e removido
+  num Fedora 44 amd64 limpo (a recomendação não puxou nada, sem Nautilus);
 - **o `License:`** lista as licenças de terceiros que o
   `third_party_notices.py --spdx` imprime, mais a MIT do Acrux e, no app, a
   CC BY-ND 4.0 do logo. A CI confere (`--check-spec`) e para se divergir;
@@ -557,7 +605,12 @@ repositório:
   sistema (`libicu70` no Ubuntu 22.04, 72 no Debian 12, 74 no Ubuntu 24.04,
   76 no Debian 13), numa lista de alternativas de 70 a 80 (sistema novo com
   ICU mais novo: acrescente o nome); e, no app, o fontconfig e as
-  bibliotecas do X11 que o Avalonia carrega em tempo de execução;
+  bibliotecas do X11 que o Avalonia carrega em tempo de execução. O app
+  traz os menus de clique direito (ver "O pacote do Linux") e **sugere** o
+  `python3-nautilus` (`Suggests`): o Debian não tem dependência condicional,
+  e o `apt` instala os `Recommends`, o que traria as bibliotecas do GNOME
+  para um KDE. Quem usa Nautilus instala o pacote à mão. O teste dos `.deb`
+  confere os quatro arquivos e o `Suggests`;
 - **a versão:** a do release; a de CI (`0.0.0-ci.42`) vira `0.0.0~ci.42`,
   porque com o hífen o `dpkg` leria `ci.42` como revisão;
 - **testado na CI, a cada PR:** o job `deb` instala os `.deb` com o `apt`
