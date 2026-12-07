@@ -70,12 +70,35 @@ só cobre o que não depende do app instalado (o teste dos `.deb` o tem): o
 arquivo que não existe e o `open tui`, que ainda é uso errado.
 
 **`convert <arquivo> --to <parquet|csv> --output <arquivo> [--table
-<nome>]`** (desenho do dono, 2026-12-05 e 06) grava o arquivo como os outros
-comandos o leem (tipos, datas, codificação), pelo `EnsureParquetAsync`:
+<nome>] [--where col=valor]...`** (desenho do dono, 2026-12-05 e 06) grava o
+arquivo como os outros comandos o leem (tipos, datas, codificação), pelo
+`EnsureParquetAsync`:
 - **a pasta de trabalho fica ao lado da saída** (`<saída>.partial`, com os
-  temporários da conversão), e o resultado só é movido para a saída no fim.
-  Uma conversão que falha ou é interrompida deixa o arquivo que estava lá; o
-  Ctrl+C apaga a pasta;
+  temporários da conversão), e o resultado só é movido para a saída no fim
+  (`ExportTarget`, no Core, que a janela de filtro também usa). Uma conversão
+  que falha ou é interrompida deixa o arquivo que estava lá; o Ctrl+C apaga
+  a pasta;
+- **`--where`** (2026-12-06): só as linhas que passam, com a regra do `rows`
+  e do `values` (o texto da coluna; a mesma coluna é OU, outra é E; `col=`
+  são os vazios). Com ele, parquet → parquet vale: o resultado é outro
+  arquivo. A coluna que não existe é recusada antes, com a dica de
+  maiúsculas;
+- **a memória fica limitada em qualquer largura** (desenho aprovado em
+  2026-12-06; ver "Escrever um arquivo largo", nas Armadilhas): o CSV é
+  escrito em faixas de linhas, uma de cada vez, no fim do mesmo arquivo
+  (`CsvExport.WriteInSlicesAsync`, ~512 MB decodificados por faixa, pela
+  estimativa do `ColumnCache`). Quando as linhas que passam cabem numa
+  faixa (contadas antes, só com as colunas do filtro), um plano só: a faixa
+  é cortada antes do filtro e decodifica todas as colunas dela, e 1.175
+  linhas custavam 1,5 GB em faixas contra 0,4 GB num plano. O parquet com
+  `--where` sai do próprio CLI chamado de novo (`ParquetExport`, com
+  `--export-job` e um arquivo de tarefa na pasta `.partial`), com 2 threads
+  do Polars. Sem `--where`, o parquet é o da conversão, movido. Medido no
+  CLI, no arquivo de 700 colunas × 5M, com teto de 8 GB: 2,45M linhas em
+  parquet em 14 s e 2,1 GB, em CSV em 25 s e 2,5 GB (19 GB de CSV); 245 mil
+  linhas em CSV, 8 s e 2,1 GB; 1.175 linhas, 0,7 s e 0,4 GB. O smoke test
+  força faixas de 1 e 2 linhas (`ACRUX_CSV_SLICE_ROWS`, só para teste) e
+  confere que a saída é a de um plano só;
 - **uma aba ou tabela por saída:** `--table`, sem diferenciar maiúsculas; um
   arquivo com uma só dispensa, e com duas ou mais o comando recusa listando os
   nomes. Juntar as tabelas num arquivo (o rascunho do dono) falhava no
@@ -1278,6 +1301,8 @@ o `Describe` lê a mensagem na cultura invariante.
 |---|---|
 | `src/Acrux.Core/DataFrameProvider.cs` | Detecção de formato pelo conteúdo, conversão para parquet, leitura via LazyFrame |
 | `src/Acrux.Core/CsvExport.cs` | Um plano gravado como CSV para o Excel desta máquina: o formato regional (`CsvConvention`), o BOM, as datas que o Excel reconhece, o fuso na hora local, os tipos que o CSV não guarda |
+| `src/Acrux.Core/ExportTarget.cs` | Um arquivo escrito inteiro ou nada: a pasta `.partial` ao lado da saída, as recusas (a saída é a entrada, é uma pasta) e a troca no fim |
+| `src/Acrux.Core/ParquetExport.cs` | As linhas que passam no filtro, gravadas em parquet num processo próprio (o mesmo programa, `--export-job`) com 2 threads do Polars |
 | `src/Acrux.Core/CsvSource.cs` | Como um CSV é lido, à parte do destino: codificação, cabeçalho e separador, vírgula decimal, a amostra de tipos com a nova tentativa e o erro com o separador |
 | `src/Acrux.Core/FilterEngine.cs` | Filtros via Polars (distintos, máscara e contagem), todos recebendo o filtro como `Expr` |
 | `src/Acrux.Core/FilterChoice.cs` | As marcações do filtro de uma coluna, sem tela: o que o usuário mudou sobre a base, e o filtro que o OK aplica ("só esses" ou "todos, menos esses") |
@@ -1355,6 +1380,24 @@ o `Describe` lê a mensagem na cultura invariante.
   (`NativeHeap`, 2026-11-15): no arquivo de 700 colunas, teto de 3 GB e 60
   telas roladas, o pico de `RssAnon` caiu de 4,3 para 3,9 GB, e o app parado,
   de 4,2 para 3,4 GB.
+- **Escrever um arquivo largo estoura com muitas threads** (probe,
+  2026-12-06, no arquivo de 700 colunas × 5M, blocos de 200 mil linhas,
+  366 MB cada, teto de 8 GB). Num plano só, o Polars decodifica um bloco por
+  thread, com todas as colunas: com as 32 threads do laptop, gravar metade
+  do arquivo (2,45M linhas), com ou sem filtro, em parquet ou CSV, passou
+  de 8 GB e morreu. Com 4 threads, 3,5 GB; com 2, 2,1 GB e 13 s. O filtro
+  seletivo (1.175 linhas) passa com 434 MB: só as linhas que casam são
+  decodificadas nas outras colunas. Não resolveram: `lowMemory`,
+  `ParallelStrategy.None` (8,15 GB), grupos de linhas menores na saída, e
+  gravar em faixas e juntar as faixas num parquet (a junção relê as faixas
+  em paralelo e morre igual). O CSV em faixas de 200 mil linhas passou com
+  1,6 GB, com 32 threads. **O número de threads é do processo inteiro**: o
+  Polars.NET só lê o `ThreadPoolSize`, e o `POLARS_MAX_THREADS` vale quando
+  o Polars começa; por isso o processo filho, com a variável no
+  `ProcessStartInfo`. **Teste de memória com teto não protege o laptop:** o
+  teto limita só o processo medido. Com a VM ligada e ~9 GB livres, esses
+  probes de 8 GB levaram o kernel a matar o VS Code, o 1Password e um
+  terminal. Confira o `free -g` antes: o teto mais ~4 GB têm de caber.
 - **Memória no Windows se mede pelos bytes privados**
   (`Process.PrivateMemorySize64`), o equivalente do `RssAnon`.
 - **Filtrar ou ordenar com todas as colunas estoura, mesmo com `Limit` no

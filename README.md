@@ -303,7 +303,7 @@ order | shipped    | code
 | `head <file> [-n N]` | The first rows (5 by default) |
 | `column <file> <name> [-n N]` | One column's first values (10 by default) |
 | `filter <file> <column> --last <span> [-n N]` | Rows from the last span, newest first |
-| `convert <file> --to parquet\|csv --output <file> [--table <name>]` | The file as the other commands read it, written to a file of its own: one sheet or table per output |
+| `convert <file> --to parquet\|csv --output <file> [--table <name>] [--where col=value]...` | The file as the other commands read it, written to a file of its own: one sheet or table per output; with `--where`, only the rows that match |
 | `open gui <file>` | Opens the file in the window app, when it is installed, and returns at once |
 | `version` | The commit a deployed build came from (`scripts/deploy-cli.sh`) |
 
@@ -320,7 +320,10 @@ decimal comma in Portuguese, `,` and a point in English), UTF-8 with a BOM,
 dates as `2026-12-06 10:30:00`, zoned times in local time. Acrux reads it back
 on its own; pandas needs `sep=';', decimal=','`, and DuckDB
 `decimal_separator=','`, or the numbers come in as text. The output only
-replaces an existing file once it is complete.
+replaces an existing file once it is complete. A wide file is written in
+slices of rows, so memory stays bounded whatever its width: 2.4 million rows
+of a 700-column file, filtered with `--where`, took 2.1 GB to Parquet and
+2.5 GB to CSV.
 
 ## How it stays fast
 

@@ -124,6 +124,21 @@ show() {
     run convert convertido.parquet --to csv --output de_parquet.csv
     show de_parquet.csv
     run convert tipos.parquet --to csv --output tipos.csv                    # binary, list, duration
+    # convert --where: only the rows that pass, compared as text as in rows;
+    # to parquet, in the CLI started again with 2 threads (ParquetExport)
+    run convert vendas.csv --to csv --output dois.csv --where produto=Café --where produto=Açaí
+    show dois.csv
+    run convert vendas.csv --to csv --output nenhum.csv --where produto=Nada  # the header alone
+    show nenhum.csv
+    run convert convertido.parquet --to parquet --output cafe.parquet --where produto=Café
+    run head cafe.parquet
+    run convert vendas.csv --to parquet --output x.parquet --where Produto=Café   # no such column
+    # a wide file's CSV goes in slices of rows, each on the end of the file:
+    # forced to 2 and 1 rows here, the output must be the one above
+    ACRUX_CSV_SLICE_ROWS=2 run convert vendas.csv --to csv --output fatias.csv
+    show fatias.csv
+    ACRUX_CSV_SLICE_ROWS=1 run convert vendas.csv --to csv --output fatias2.csv --where produto=Café --where produto=Açaí
+    show fatias2.csv
     # open gui starts the window app, which only some installs have (the .deb
     # test does): only what doesn't depend on it is tested here
     run open gui nao_existe.csv

@@ -390,7 +390,8 @@ public sealed class ColumnCache : IDisposable
 
     // The type's width, or 16 bytes a row for text and other variable types
     // (a string view is 16 bytes, its text inline up to 12), plus validity.
-    private static long Estimate(IArrowType type, long rows) =>
+    // Also the size of an export's slice (CsvExport).
+    internal static long Estimate(IArrowType type, long rows) =>
         (type is FixedWidthType fixedWidth ? rows * fixedWidth.BitWidth / 8 : rows * 16) + rows / 8;
 
     private static long Size(ArrayData data) =>
