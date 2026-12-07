@@ -48,7 +48,6 @@ if [[ $arch == amd64 ]]; then
     sleep 2
     DISPLAY=:99 timeout 10 acrux-desktop "$work/tests/smoke/fixtures/tipos.parquet" > "$work/app.log" 2>&1
     status=$?
-    kill %1 2> /dev/null
     # 124: still open when the timeout ended it, which is what we want
     if [[ $status != 124 || -s $work/app.log ]]; then
         echo "the desktop app exited with $status:" >&2
@@ -56,4 +55,28 @@ if [[ $arch == amd64 ]]; then
         exit 1
     fi
     echo "the desktop app opened a parquet and stayed open"
+
+    # the CLI's open gui finds the app the .deb installed (<lib>/acrux next to
+    # <lib>/acrux-cli) and returns at once; --filter opens the filter window
+    fixtures=$work/tests/smoke/fixtures
+    DISPLAY=:99 acrux open gui "$fixtures/tipos.parquet" > "$work/gui.log" 2>&1 || { cat "$work/gui.log" >&2; exit 1; }
+    DISPLAY=:99 acrux open gui "$fixtures/vendas.csv" --filter >> "$work/gui.log" 2>&1 || { cat "$work/gui.log" >&2; exit 1; }
+    sleep 5
+    running=$(pgrep -a -x Acrux)
+    if ! grep -q -- " $fixtures/tipos.parquet\$" <<< "$running" || ! grep -q -- " --filter $fixtures/vendas.csv\$" <<< "$running"; then
+        echo "open gui: the app didn't stay open with its arguments; running: $running" >&2
+        cat "$work/gui.log" >&2
+        exit 1
+    fi
+    pkill -x Acrux
+    echo "open gui opened the grid and the filter window"
+    kill %1 2> /dev/null
+
+    # with no display, open gui refuses instead of starting a window no one sees
+    if env -u DISPLAY -u WAYLAND_DISPLAY acrux open gui "$fixtures/vendas.csv" 2> "$work/nodisplay.log"; then
+        echo "open gui with no display should have refused" >&2
+        exit 1
+    fi
+    grep -q 'no graphical session' "$work/nodisplay.log" || { cat "$work/nodisplay.log" >&2; exit 1; }
+    echo "open gui refused with no display"
 fi

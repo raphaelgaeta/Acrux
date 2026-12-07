@@ -304,7 +304,7 @@ order | shipped    | code
 | `column <file> <name> [-n N]` | One column's first values (10 by default) |
 | `filter <file> <column> --last <span> [-n N]` | Rows from the last span, newest first |
 | `convert <file> --to parquet\|csv --output <file> [--table <name>] [--where col=value]...` | The file as the other commands read it, written to a file of its own: one sheet or table per output; with `--where`, only the rows that match |
-| `open gui <file>` | Opens the file in the window app, when it is installed, and returns at once |
+| `open gui <file> [--filter]` | Opens the file in the window app, when it is installed, and returns at once; `--filter` opens the filter window alone: pick a column's values, then open the rows that pass in the grid or export them |
 | `version` | The commit a deployed build came from (`scripts/deploy-cli.sh`) |
 
 Spans follow `journalctl` and systemd: `30min`, `1h 30min`, `2 days`, `1M`

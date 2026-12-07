@@ -142,6 +142,7 @@ show() {
     # open gui starts the window app, which only some installs have (the .deb
     # test does): only what doesn't depend on it is tested here
     run open gui nao_existe.csv
+    run open gui nao_existe.csv --filter
     run open tui vendas.csv
 } > "$work/actual.txt"
 

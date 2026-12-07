@@ -26,7 +26,9 @@ try
         ["filter", var file, var column, "--last", var span] => await FilterLast(file, column, span, 10),
         ["filter", var file, var column, "--last", var span, "-n", var n] when int.TryParse(n, out var rows) && rows > 0 => await FilterLast(file, column, span, rows),
         ["convert", var file, .. var rest] when TryConvertOptions(rest, out var to, out var output, out var table, out var where) => await ConversionTask(file, to, output, table, where),
-        ["open", "gui", var file] => OpenGui(file),
+        ["open", "gui", var file] => OpenGui(file, filter: false),
+        ["open", "gui", var file, "--filter"] => OpenGui(file, filter: true),
+        ["open", "gui", "--filter", var file] => OpenGui(file, filter: true),
         _ => Usage(),
     };
 }
@@ -636,14 +638,15 @@ static async Task<string[]> ColumnNamesAsync(string file)
 
 static int Usage()
 {
-    Console.Error.WriteLine("usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>] [--where col=value]... | acrux open gui <file>");
+    Console.Error.WriteLine("usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>] [--where col=value]... | acrux open gui <file> [--filter]");
     return 2;
 }
 
 // The window app is another program, which takes the file as its argument
 // (like a double click): started and left running, the command returns at
-// once. "gui" leaves room for an "open tui" later.
-static int OpenGui(string file)
+// once. "gui" leaves room for an "open tui" later. --filter opens the filter
+// window alone, as the Explorer's "Filter..." does.
+static int OpenGui(string file, bool filter)
 {
     var path = Path.GetFullPath(file);
     if (!File.Exists(path))
@@ -657,10 +660,37 @@ static int OpenGui(string file)
         return 1;
     }
 
+    if (NoDesktop() is { } why)
+    {
+        Console.Error.WriteLine($"acrux: {why}: no window can open here. In the terminal, "
+            + "`acrux values <file> <column>` lists a column's values and `acrux rows <file> --where col=value` counts the rows that match");
+        return 1;
+    }
+
     var start = new System.Diagnostics.ProcessStartInfo(app) { UseShellExecute = false };
+    if (filter)
+        start.ArgumentList.Add("--filter");
     start.ArgumentList.Add(path);
     using var _ = System.Diagnostics.Process.Start(start);
     return 0;
+}
+
+// Why no window can show from here, or null. Linux: no display server to
+// talk to (over ssh -X, DISPLAY is set and the window goes to the client's
+// screen). Windows: session 0, a service's, which has no desktop: SSH and
+// WinRM run there, and a window started from it opens where no one sees it.
+static string? NoDesktop()
+{
+    if (OperatingSystem.IsWindows())
+        return System.Diagnostics.Process.GetCurrentProcess().SessionId == 0
+            ? "this session has no desktop (session 0: a service, SSH or WinRM)"
+            : null;
+    if (!OperatingSystem.IsLinux())
+        return null;
+    return string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
+        && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))
+        ? "no graphical session (neither WAYLAND_DISPLAY nor DISPLAY is set)"
+        : null;
 }
 
 // Where each install puts the window app, from this command's own folder:

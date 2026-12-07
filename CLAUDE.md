@@ -51,9 +51,11 @@ Erros saem em uma linha com código 1, sem o plano que o Polars anexa
 sai com código 2. `acrux version` diz qual commit está
 instalado (ver "Deploy de teste do CLI" abaixo).
 
-**`open gui <arquivo>`** (desenho do dono, 2026-12-06; o `gui` deixa lugar
-para um `open tui` quando houver a interface de terminal) abre o arquivo no
-app de janela e volta na hora, com código 0. O app é outro programa, que
+**`open gui <arquivo> [--filter]`** (desenho do dono, 2026-12-06; o `gui`
+deixa lugar para um `open tui` quando houver a interface de terminal) abre o
+arquivo no app de janela e volta na hora, com código 0. Com `--filter` (antes
+ou depois do arquivo), abre só a janela de filtro (ver "A janela de filtro",
+em "O app no Avalonia"); apelidos mais curtos ficam para depois (dono). O app é outro programa, que
 recebe o arquivo como argumento, como no duplo clique; o CLI não referencia
 o Avalonia. Ele procura o app a partir da própria pasta, onde cada
 instalação o põe:
@@ -62,12 +64,21 @@ instalação o põe:
 - **`install.sh`:** `$XDG_DATA_HOME/acrux`, ou `~/.local/share/acrux`.
 
 O zip só do CLI não tem o app: o comando diz onde procurou e sai com 1.
-Medido num terminal de verdade (um bash interativo num pseudoterminal,
+**Sem sessão gráfica, recusa com 1** e aponta o `values` e o `rows --where`,
+em vez de abrir uma janela que ninguém vê: no Linux, sem `WAYLAND_DISPLAY`
+nem `DISPLAY` (pelo `ssh -X` o `DISPLAY` existe, e a janela vai para a tela
+de quem conectou); no Windows, na sessão 0, a dos serviços, onde rodam o
+SSH e o WinRM (o `vm-windows-ps` roda lá). A regra do Windows segue o
+isolamento da sessão 0 e ainda não foi testada na VM. A ordem: o arquivo, o
+app instalado e, por último, a tela, para o smoke test dar a mesma saída em
+toda plataforma. Medido num terminal de verdade (um bash interativo num pseudoterminal,
 fechado logo depois), também com o comando dentro de um script: o app
 continua aberto, então não precisa de `setsid`. Ele herda o terminal como
 entrada e saída de erro, mas o app de janela não escreve nelas. O smoke test
-só cobre o que não depende do app instalado (o teste dos `.deb` o tem): o
-arquivo que não existe e o `open tui`, que ainda é uso errado.
+só cobre o que não depende do app instalado: o arquivo que não existe, com
+e sem `--filter`, e o `open tui`, que ainda é uso errado. O teste dos `.deb`,
+no amd64, tem o app: o `open gui` e o `open gui --filter` num Xvfb, com o app
+aberto e os argumentos conferidos pelo `pgrep`, e a recusa sem `DISPLAY`.
 
 **`convert <arquivo> --to <parquet|csv> --output <arquivo> [--table
 <nome>] [--where col=valor]...`** (desenho do dono, 2026-12-05 e 06) grava o
