@@ -56,9 +56,13 @@ internal sealed class FilterDropdown : Border
     public Task<bool> Done => _done.Task;
 
     /// <param name="searchAll">The column's values holding a text, from the whole column: the search on a cut list.</param>
+    /// <param name="ok">The OK button's text: "Apply" in the filter window, where the window has a Cancel of its own.</param>
+    /// <param name="cancel">The Cancel button's text, likewise.</param>
     public FilterDropdown(string column, ColumnFilter? current,
-        Func<string, CancellationToken, Task<(string[] Values, bool HasBlanks, bool Capped)>> searchAll)
+        Func<string, CancellationToken, Task<(string[] Values, bool HasBlanks, bool Capped)>> searchAll,
+        string ok = "OK", string cancel = "Cancel")
     {
+        _ok.Content = ok;
         _current = current;
         _searchAll = searchAll;
         Avalonia.Automation.AutomationProperties.SetName(this, $"Filter: {column}");   // what a screen reader says as it opens
@@ -85,8 +89,8 @@ internal sealed class FilterDropdown : Border
         };
         _checkAll.Click += (_, _) => SetVisible(true);
         _uncheckAll.Click += (_, _) => SetVisible(false);
-        var cancel = new Button { Content = "Cancel" };
-        cancel.Click += (_, _) => Cancel();
+        var cancelButton = new Button { Content = cancel };
+        cancelButton.Click += (_, _) => Cancel();
         _ok.Click += (_, _) => Accept();
         // Enter and Esc by hand: IsDefault and IsCancel answer to a window's keys, and this is no window
         AddHandler(KeyDownEvent, (_, e) =>
@@ -111,7 +115,7 @@ internal sealed class FilterDropdown : Border
                     Orientation = Orientation.Horizontal,
                     Spacing = 6,
                     HorizontalAlignment = HorizontalAlignment.Right,
-                    Children = { cancel, _ok },
+                    Children = { cancelButton, _ok },
                 },
             },
         };

@@ -3,6 +3,10 @@ using Acrux;
 using Polars.CSharp;
 using static Polars.CSharp.Polars;
 
+// convert --where to parquet runs in this program started again (ParquetExport)
+if (args is [ParquetExport.WorkerFlag, var job])
+    return ParquetExport.Run(job);
+
 DataFrameProvider.CleanStaleTempFiles();   // orphans from runs killed mid-conversion
 
 try
@@ -21,8 +25,10 @@ try
         ["values", var file, var column, .. var rest] when TryOptions(rest, out var where, out var n, out var contains) => await ShowValues(file, column, where, n ?? 100, contains),
         ["filter", var file, var column, "--last", var span] => await FilterLast(file, column, span, 10),
         ["filter", var file, var column, "--last", var span, "-n", var n] when int.TryParse(n, out var rows) && rows > 0 => await FilterLast(file, column, span, rows),
-        ["convert", var file, .. var rest] when TryConvertOptions(rest, out var to, out var output, out var table) => await ConversionTask(file, to, output, table),
-        ["open", "gui", var file] => OpenGui(file),
+        ["convert", var file, .. var rest] when TryConvertOptions(rest, out var to, out var output, out var table, out var where) => await ConversionTask(file, to, output, table, where),
+        ["open", "gui", var file] => OpenGui(file, filter: false),
+        ["open", "gui", var file, "--filter"] => OpenGui(file, filter: true),
+        ["open", "gui", "--filter", var file] => OpenGui(file, filter: true),
         _ => Usage(),
     };
 }
@@ -113,7 +119,8 @@ static async Task<int> ShowColumns(string file)
 
 // acrux convert: the file as the other commands read it (types, dates,
 // encoding), written to a file of its own
-static async Task<int> ConversionTask(string file, string extension, string output, string? table)
+static async Task<int> ConversionTask(string file, string extension, string output, string? table,
+    Dictionary<string, ColumnFilter> where)
 {
     var format = DataFrameProvider.DetectFormat(file);
     var inputExtension = format switch
@@ -127,8 +134,9 @@ static async Task<int> ConversionTask(string file, string extension, string outp
 
     var to = extension.ToLowerInvariant();
     // refused, not "done": a script that goes on to read the output would find
-    // nothing there. CSV to CSV is a conversion: to this machine's regional format.
-    if (inputExtension == to && to != "csv")
+    // nothing there. CSV to CSV is a conversion: to this machine's regional
+    // format; and with --where, the rows that pass are new.
+    if (inputExtension == to && to != "csv" && where.Count == 0)
         return Refuse($"the input is already {inputExtension}: there is nothing to convert");
 
     switch (to)
@@ -137,7 +145,7 @@ static async Task<int> ConversionTask(string file, string extension, string outp
         case "csv":
             return PickTable(file, format, table, out var index) is { } why
                 ? Refuse(why)
-                : await ConvertInto(file, output, index, to);
+                : await ConvertInto(file, output, index, to, where);
         default:
             return Refuse($"no conversion from {inputExtension} to {extension} (so far: to parquet or csv)");
     }
@@ -163,31 +171,21 @@ static string? PickTable(string file, SourceFormat format, string? table, out in
     return index >= 0 ? null : $"{file} has no {kind} named {table}; it has: {string.Join(", ", names)}";
 }
 
-// Written into a work folder next to the output (<output>.partial) and moved
-// onto the output only when complete: a conversion that fails or is stopped
-// leaves the file that was there, and never one that looks finished. The
-// folder also holds the conversion's own temporaries (the UTF-8 copy of a
-// cp1252 CSV, the rewrite that converts the dates) on the output's disk: on
-// Fedora, /tmp is tmpfs, i.e. memory. `to` is "parquet" or "csv".
-static async Task<int> ConvertInto(string file, string output, int tableIndex, string to)
+// Written whole or not at all, through the work folder next to the output
+// (ExportTarget), which also holds the conversion's own temporaries (the
+// UTF-8 copy of a cp1252 CSV, the rewrite that converts the dates). `to` is
+// "parquet" or "csv". With --where, only the rows that pass, compared as
+// text, as in rows and values.
+static async Task<int> ConvertInto(string file, string output, int tableIndex, string to,
+    Dictionary<string, ColumnFilter> where)
 {
-    var target = Path.GetFullPath(output);
-    var sameName = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
-    if (string.Equals(target, Path.GetFullPath(file), sameName))
-        return Refuse("the output is the input file: the conversion would write over the file it reads");
-    if (Directory.Exists(target))
-        return Refuse($"the output is a folder; name the file, e.g. {Path.Combine(output, Path.GetFileNameWithoutExtension(file) + "." + to)}");
-    var folder = Path.GetDirectoryName(target)!;
-    if (!Directory.Exists(folder))
-        throw new DirectoryNotFoundException($"The output's folder doesn't exist: {folder}");
-
-    var work = target + ".partial";
-    if (Path.Exists(work))
-        throw new IOException($"{work} is in the way: another conversion to this file is running, or one was stopped. Delete it and try again.");
-    Directory.CreateDirectory(work);
+    ExportTarget export;
+    try { export = ExportTarget.Create(file, output, to); }
+    catch (ExportRefusedException refused) { return Refuse(refused.Message); }
+    var (target, work) = (export.Path, export.WorkFolder);
 
     // Ctrl+C still ends the process (the native write can't be stopped), but takes the work folder with it
-    ConsoleCancelEventHandler onCancel = (_, _) => DeleteFolder(work);
+    ConsoleCancelEventHandler onCancel = (_, _) => export.Dispose();
     Console.CancelKeyPress += onCancel;
     try
     {
@@ -195,57 +193,63 @@ static async Task<int> ConvertInto(string file, string output, int tableIndex, s
         // still fails in ReadExcel, here as in the app (the header and the
         // types of an xlsx wait for their own design).
         var (parquet, _) = await DataFrameProvider.EnsureParquetAsync(file, tableIndex: tableIndex, workDir: work);
+        // checked against the schema first: Polars' own error dumps the whole query plan
+        if (where.Count > 0 && await DataFrameProvider.GetColumnNamesAsync(parquet) is var columns
+            && where.Keys.FirstOrDefault(c => !columns.Contains(c)) is { } missing)
+            throw new ArgumentException(ColumnNotFound(missing, columns));
+        var written = Path.Combine(work, Path.GetFileName(target));
         if (to == "parquet")
         {
-            File.Move(parquet, target, overwrite: true);
+            // without --where, the conversion's own parquet (a parquet input was refused)
+            if (where.Count > 0)
+                await ParquetExport.WriteAsync(parquet, where, written, work);
+            export.Commit(where.Count > 0 ? written : parquet);
             return 0;
         }
 
         // the parquet is the input itself when it came as parquet: read, never moved
-        using var plan = LazyFrame.ScanParquet(parquet);
-        if (CsvExport.UnwritableColumns(plan) is { Length: > 0 } cannot)
-            return Refuse($"a CSV can't hold {string.Join(", ", cannot)}; parquet keeps them");
+        using (var plan = LazyFrame.ScanParquet(parquet))
+            if (CsvExport.UnwritableColumns(plan) is { Length: > 0 } cannot)
+                return Refuse($"a CSV can't hold {string.Join(", ", cannot)}; parquet keeps them");
         var convention = CsvConvention.ForThisMachine();
         var zone = CsvExport.LocalZone();
-        var csv = Path.Combine(work, Path.GetFileName(target));
-        int zoned = CsvExport.Write(plan, csv, convention, zone);
-        File.Move(csv, target, overwrite: true);
+        var filter = FilterEngine.BuildPredicate(where);
+        var csv = await CsvExport.WriteInSlicesAsync(parquet, filter, written, convention, zone);
+        export.Commit(written);
 
         // what came out, for whoever reads it with something other than Excel or Acrux
         Console.Error.WriteLine($"acrux: separated by '{convention.Separator}' with decimal "
             + (convention.DecimalComma ? "comma" : "point") + $", the {convention.CultureName} regional format"
-            + (zoned > 0 ? $"; zoned times in local time ({zone})" : ""));
+            + (csv.ZonedColumns > 0 ? $"; zoned times in local time ({zone})" : ""));
         const long ExcelRows = 1_048_575;   // 1,048,576 rows, the header included
-        var rows = await FilterEngine.CountRowsAsync(parquet);   // from the parquet's metadata
-        if (rows > ExcelRows)
+        if (csv.Rows > ExcelRows)
             Console.Error.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"acrux: {rows:N0} rows: Excel opens only the first {ExcelRows:N0}"));
+                $"acrux: {csv.Rows:N0} rows: Excel opens only the first {ExcelRows:N0}"));
         return 0;
     }
     finally
     {
         Console.CancelKeyPress -= onCancel;
-        DeleteFolder(work);
-    }
-
-    static void DeleteFolder(string path)
-    {
-        try { Directory.Delete(path, recursive: true); }
-        catch (IOException) { }                  // gone already, or a file still open (Windows)
-        catch (UnauthorizedAccessException) { }
+        export.Dispose();
     }
 }
 
-// --to and --output once each, --table at most once, in any order
-static bool TryConvertOptions(string[] args, out string to, out string output, out string? table)
+// --to and --output once each, --table at most once, --where any number of
+// times, in any order
+static bool TryConvertOptions(string[] args, out string to, out string output, out string? table,
+    out Dictionary<string, ColumnFilter> where)
 {
     var given = new Dictionary<string, string>();
+    var kept = new WhereOptions();
     bool ok = args.Length % 2 == 0;
     for (int i = 0; ok && i < args.Length; i += 2)
-        ok = args[i] is "--to" or "--output" or "--table" && given.TryAdd(args[i], args[i + 1]);
+        ok = args[i] == "--where"
+            ? kept.Add(args[i + 1])
+            : args[i] is "--to" or "--output" or "--table" && given.TryAdd(args[i], args[i + 1]);
     to = given.GetValueOrDefault("--to", "");
     output = given.GetValueOrDefault("--output", "");
     table = given.GetValueOrDefault("--table");
+    where = kept.Filters();
     return ok && to.Length > 0 && output.Length > 0;
 }
 
@@ -294,29 +298,18 @@ static bool TryOptions(string[] args, out Dictionary<string, ColumnFilter> where
     if (args.Length % 2 != 0)
         return false;
 
-    var kept = new Dictionary<string, (HashSet<string> Values, bool Blanks)>();
+    var kept = new WhereOptions();
     for (int i = 0; i < args.Length; i += 2)
     {
         var (option, value) = (args[i], args[i + 1]);
-        int eq = value.IndexOf('=');
         if (option == "-n" && rows is null && int.TryParse(value, out var n) && n > 0)
             rows = n;
         else if (option == "--contains" && contains is null && value.Length > 0)
             contains = value;
-        else if (option == "--where" && eq > 0)
-        {
-            var (column, text) = (value[..eq], value[(eq + 1)..]);
-            var (values, blanks) = kept.GetValueOrDefault(column, (new HashSet<string>(), false));
-            if (text.Length == 0)
-                blanks = true;
-            else
-                values.Add(text);
-            kept[column] = (values, blanks);
-        }
-        else
+        else if (!(option == "--where" && kept.Add(value)))
             return false;
     }
-    where = kept.ToDictionary(c => c.Key, c => new ColumnFilter(c.Value.Values, c.Value.Blanks));
+    where = kept.Filters();
     return true;
 }
 
@@ -645,14 +638,15 @@ static async Task<string[]> ColumnNamesAsync(string file)
 
 static int Usage()
 {
-    Console.Error.WriteLine("usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>] | acrux open gui <file>");
+    Console.Error.WriteLine("usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>] [--where col=value]... | acrux open gui <file> [--filter]");
     return 2;
 }
 
 // The window app is another program, which takes the file as its argument
 // (like a double click): started and left running, the command returns at
-// once. "gui" leaves room for an "open tui" later.
-static int OpenGui(string file)
+// once. "gui" leaves room for an "open tui" later. --filter opens the filter
+// window alone, as the Explorer's "Filter..." does.
+static int OpenGui(string file, bool filter)
 {
     var path = Path.GetFullPath(file);
     if (!File.Exists(path))
@@ -666,10 +660,37 @@ static int OpenGui(string file)
         return 1;
     }
 
+    if (NoDesktop() is { } why)
+    {
+        Console.Error.WriteLine($"acrux: {why}: no window can open here. In the terminal, "
+            + "`acrux values <file> <column>` lists a column's values and `acrux rows <file> --where col=value` counts the rows that match");
+        return 1;
+    }
+
     var start = new System.Diagnostics.ProcessStartInfo(app) { UseShellExecute = false };
+    if (filter)
+        start.ArgumentList.Add("--filter");
     start.ArgumentList.Add(path);
     using var _ = System.Diagnostics.Process.Start(start);
     return 0;
+}
+
+// Why no window can show from here, or null. Linux: no display server to
+// talk to (over ssh -X, DISPLAY is set and the window goes to the client's
+// screen). Windows: session 0, a service's, which has no desktop: SSH and
+// WinRM run there, and a window started from it opens where no one sees it.
+static string? NoDesktop()
+{
+    if (OperatingSystem.IsWindows())
+        return System.Diagnostics.Process.GetCurrentProcess().SessionId == 0
+            ? "this session has no desktop (session 0: a service, SSH or WinRM)"
+            : null;
+    if (!OperatingSystem.IsLinux())
+        return null;
+    return string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WAYLAND_DISPLAY"))
+        && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("DISPLAY"))
+        ? "no graphical session (neither WAYLAND_DISPLAY nor DISPLAY is set)"
+        : null;
 }
 
 // Where each install puts the window app, from this command's own folder:
@@ -692,4 +713,29 @@ static int Refuse(string why)
 {
     Console.Error.WriteLine($"acrux: {why}");
     return 2;
+}
+
+// --where col=value, repeated: the same column is OR, another column is AND;
+// col= keeps the blanks (null)
+sealed class WhereOptions
+{
+    private readonly Dictionary<string, (HashSet<string> Values, bool Blanks)> _kept = [];
+
+    public bool Add(string option)
+    {
+        int eq = option.IndexOf('=');
+        if (eq <= 0)
+            return false;
+        var (column, text) = (option[..eq], option[(eq + 1)..]);
+        var (values, blanks) = _kept.GetValueOrDefault(column, (new HashSet<string>(), false));
+        if (text.Length == 0)
+            blanks = true;
+        else
+            values.Add(text);
+        _kept[column] = (values, blanks);
+        return true;
+    }
+
+    public Dictionary<string, ColumnFilter> Filters() =>
+        _kept.ToDictionary(c => c.Key, c => new ColumnFilter(c.Value.Values, c.Value.Blanks));
 }

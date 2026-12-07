@@ -5,10 +5,21 @@ using Avalonia.Themes.Fluent;
 
 namespace Acrux;
 
+/// <summary>Which window the app opens with.</summary>
+internal enum AppMode
+{
+    /// <summary>The grid: a double click, "Open with", the CLI's open gui.</summary>
+    Grid,
+    /// <summary>The filter window alone (--filter): the grid only on "Open in Acrux".</summary>
+    Filter,
+}
+
 internal sealed class App : Application
 {
     /// <summary>The file given on the command line, opened once the window is up.</summary>
     public static string? FileToOpen { get; set; }
+
+    public static AppMode Mode { get; set; }
 
     public override void Initialize()
     {
@@ -22,7 +33,9 @@ internal sealed class App : Application
     {
         HighContrast.Start(this);   // before the window: its first frame already in the system's colors
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = new MainWindow(FileToOpen);
+            desktop.MainWindow = Mode == AppMode.Filter && FileToOpen is { } file
+                ? new FilterWindow(file)
+                : new MainWindow(FileToOpen);
         base.OnFrameworkInitializationCompleted();
     }
 }

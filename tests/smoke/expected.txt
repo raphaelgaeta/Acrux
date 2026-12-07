@@ -349,7 +349,7 @@ São Paulo
 [exit 0]
 
 $ acrux rows vendas.csv --contains x
-usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>] | acrux open gui <file>
+usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>] [--where col=value]... | acrux open gui <file> [--filter]
 [exit 2]
 
 $ acrux values tipos.parquet i64
@@ -398,7 +398,7 @@ acrux: no table has all of: titulo, msg_id
 [exit 1]
 
 $ acrux rows vendas.csv --where produto
-usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>] | acrux open gui <file>
+usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>] [--where col=value]... | acrux open gui <file> [--filter]
 [exit 2]
 
 $ acrux head nao_existe.csv
@@ -406,7 +406,7 @@ acrux: Could not find file '<work>/nao_existe.csv'.
 [exit 1]
 
 $ acrux head vendas.csv -n 0
-usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>] | acrux open gui <file>
+usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>] [--where col=value]... | acrux open gui <file> [--filter]
 [exit 2]
 
 $ acrux convert vendas.csv --to parquet --output convertido.parquet
@@ -435,7 +435,7 @@ acrux: no conversion from csv to json (so far: to parquet or csv)
 [exit 2]
 
 $ acrux convert vendas.csv --to parquet
-usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>] | acrux open gui <file>
+usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>] [--where col=value]... | acrux open gui <file> [--filter]
 [exit 2]
 
 $ acrux convert planilha.xlsx --to parquet --output planilha.parquet
@@ -510,11 +510,64 @@ $ acrux convert tipos.parquet --to csv --output tipos.csv
 acrux: a CSV can't hold blob (binary), lista (list[i64]), duracao (duration[ms]); parquet keeps them
 [exit 2]
 
+$ acrux convert vendas.csv --to csv --output dois.csv --where produto=Café --where produto=Açaí
+acrux: separated by ';' with decimal comma, the pt-BR regional format
+[exit 0]
+
+--- dois.csv, first bytes: ef bb bf
+produto;valor;data
+Açaí;10,5;2026-11-01
+Café;32,9;2026-11-03
+
+$ acrux convert vendas.csv --to csv --output nenhum.csv --where produto=Nada
+acrux: separated by ';' with decimal comma, the pt-BR regional format
+[exit 0]
+
+--- nenhum.csv, first bytes: ef bb bf
+produto;valor;data
+
+$ acrux convert convertido.parquet --to parquet --output cafe.parquet --where produto=Café
+[exit 0]
+
+$ acrux head cafe.parquet
+produto | valor | data      
+--------+-------+-----------
+Café    | 32.9  | 2026-11-03
+(1 rows × 3 columns)
+[exit 0]
+
+$ acrux convert vendas.csv --to parquet --output x.parquet --where Produto=Café
+acrux: no column "Produto" (did you mean "produto"?); columns: produto, valor, data
+[exit 1]
+
+$ acrux convert vendas.csv --to csv --output fatias.csv
+acrux: separated by ';' with decimal comma, the pt-BR regional format
+[exit 0]
+
+--- fatias.csv, first bytes: ef bb bf
+produto;valor;data
+Açaí;10,5;2026-11-01
+Pão de queijo;7,25;2026-11-02
+Café;32,9;2026-11-03
+
+$ acrux convert vendas.csv --to csv --output fatias2.csv --where produto=Café --where produto=Açaí
+acrux: separated by ';' with decimal comma, the pt-BR regional format
+[exit 0]
+
+--- fatias2.csv, first bytes: ef bb bf
+produto;valor;data
+Açaí;10,5;2026-11-01
+Café;32,9;2026-11-03
+
 $ acrux open gui nao_existe.csv
 acrux: Could not find file '<work>/nao_existe.csv'.
 [exit 1]
 
+$ acrux open gui nao_existe.csv --filter
+acrux: Could not find file '<work>/nao_existe.csv'.
+[exit 1]
+
 $ acrux open tui vendas.csv
-usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>] | acrux open gui <file>
+usage: acrux <schema|columns|head [-n N]|type> <file> | acrux rows <file> [--where col=value]... | acrux values <file> <column> [--where col=value]... [--contains text] [-n N] | acrux column <file> <name> [-n N] | acrux filter <file> <column> --last <span> [-n N] | acrux version | acrux convert <file> --to <extension> --output <file> [--table <name>] [--where col=value]... | acrux open gui <file> [--filter]
 [exit 2]
 

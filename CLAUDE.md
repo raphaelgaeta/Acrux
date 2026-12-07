@@ -51,9 +51,11 @@ Erros saem em uma linha com código 1, sem o plano que o Polars anexa
 sai com código 2. `acrux version` diz qual commit está
 instalado (ver "Deploy de teste do CLI" abaixo).
 
-**`open gui <arquivo>`** (desenho do dono, 2026-12-06; o `gui` deixa lugar
-para um `open tui` quando houver a interface de terminal) abre o arquivo no
-app de janela e volta na hora, com código 0. O app é outro programa, que
+**`open gui <arquivo> [--filter]`** (desenho do dono, 2026-12-06; o `gui`
+deixa lugar para um `open tui` quando houver a interface de terminal) abre o
+arquivo no app de janela e volta na hora, com código 0. Com `--filter` (antes
+ou depois do arquivo), abre só a janela de filtro (ver "A janela de filtro",
+em "O app no Avalonia"); apelidos mais curtos ficam para depois (dono). O app é outro programa, que
 recebe o arquivo como argumento, como no duplo clique; o CLI não referencia
 o Avalonia. Ele procura o app a partir da própria pasta, onde cada
 instalação o põe:
@@ -62,20 +64,52 @@ instalação o põe:
 - **`install.sh`:** `$XDG_DATA_HOME/acrux`, ou `~/.local/share/acrux`.
 
 O zip só do CLI não tem o app: o comando diz onde procurou e sai com 1.
-Medido num terminal de verdade (um bash interativo num pseudoterminal,
+**Sem sessão gráfica, recusa com 1** e aponta o `values` e o `rows --where`,
+em vez de abrir uma janela que ninguém vê: no Linux, sem `WAYLAND_DISPLAY`
+nem `DISPLAY` (pelo `ssh -X` o `DISPLAY` existe, e a janela vai para a tela
+de quem conectou); no Windows, na sessão 0, a dos serviços, onde rodam o
+SSH e o WinRM (o `vm-windows-ps` roda lá). A regra do Windows segue o
+isolamento da sessão 0 e ainda não foi testada na VM. A ordem: o arquivo, o
+app instalado e, por último, a tela, para o smoke test dar a mesma saída em
+toda plataforma. Medido num terminal de verdade (um bash interativo num pseudoterminal,
 fechado logo depois), também com o comando dentro de um script: o app
 continua aberto, então não precisa de `setsid`. Ele herda o terminal como
 entrada e saída de erro, mas o app de janela não escreve nelas. O smoke test
-só cobre o que não depende do app instalado (o teste dos `.deb` o tem): o
-arquivo que não existe e o `open tui`, que ainda é uso errado.
+só cobre o que não depende do app instalado: o arquivo que não existe, com
+e sem `--filter`, e o `open tui`, que ainda é uso errado. O teste dos `.deb`,
+no amd64, tem o app: o `open gui` e o `open gui --filter` num Xvfb, com o app
+aberto e os argumentos conferidos pelo `pgrep`, e a recusa sem `DISPLAY`.
 
 **`convert <arquivo> --to <parquet|csv> --output <arquivo> [--table
-<nome>]`** (desenho do dono, 2026-12-05 e 06) grava o arquivo como os outros
-comandos o leem (tipos, datas, codificação), pelo `EnsureParquetAsync`:
+<nome>] [--where col=valor]...`** (desenho do dono, 2026-12-05 e 06) grava o
+arquivo como os outros comandos o leem (tipos, datas, codificação), pelo
+`EnsureParquetAsync`:
 - **a pasta de trabalho fica ao lado da saída** (`<saída>.partial`, com os
-  temporários da conversão), e o resultado só é movido para a saída no fim.
-  Uma conversão que falha ou é interrompida deixa o arquivo que estava lá; o
-  Ctrl+C apaga a pasta;
+  temporários da conversão), e o resultado só é movido para a saída no fim
+  (`ExportTarget`, no Core, que a janela de filtro também usa). Uma conversão
+  que falha ou é interrompida deixa o arquivo que estava lá; o Ctrl+C apaga
+  a pasta;
+- **`--where`** (2026-12-06): só as linhas que passam, com a regra do `rows`
+  e do `values` (o texto da coluna; a mesma coluna é OU, outra é E; `col=`
+  são os vazios). Com ele, parquet → parquet vale: o resultado é outro
+  arquivo. A coluna que não existe é recusada antes, com a dica de
+  maiúsculas;
+- **a memória fica limitada em qualquer largura** (desenho aprovado em
+  2026-12-06; ver "Escrever um arquivo largo", nas Armadilhas): o CSV é
+  escrito em faixas de linhas, uma de cada vez, no fim do mesmo arquivo
+  (`CsvExport.WriteInSlicesAsync`, ~512 MB decodificados por faixa, pela
+  estimativa do `ColumnCache`). Quando as linhas que passam cabem numa
+  faixa (contadas antes, só com as colunas do filtro), um plano só: a faixa
+  é cortada antes do filtro e decodifica todas as colunas dela, e 1.175
+  linhas custavam 1,5 GB em faixas contra 0,4 GB num plano. O parquet com
+  `--where` sai do próprio CLI chamado de novo (`ParquetExport`, com
+  `--export-job` e um arquivo de tarefa na pasta `.partial`), com 2 threads
+  do Polars. Sem `--where`, o parquet é o da conversão, movido. Medido no
+  CLI, no arquivo de 700 colunas × 5M, com teto de 8 GB: 2,45M linhas em
+  parquet em 14 s e 2,1 GB, em CSV em 25 s e 2,5 GB (19 GB de CSV); 245 mil
+  linhas em CSV, 8 s e 2,1 GB; 1.175 linhas, 0,7 s e 0,4 GB. O smoke test
+  força faixas de 1 e 2 linhas (`ACRUX_CSV_SLICE_ROWS`, só para teste) e
+  confere que a saída é a de um plano só;
 - **uma aba ou tabela por saída:** `--table`, sem diferenciar maiúsculas; um
   arquivo com uma só dispensa, e com duas ou mais o comando recusa listando os
   nomes. Juntar as tabelas num arquivo (o rascunho do dono) falhava no
@@ -266,8 +300,9 @@ roda o script depois de cada `dotnet publish` em pasta, sem rede:
 desde 2026-12-06, fora de todo pacote; a CI só confere, no job do Windows,
 que ele compila). Hoje o item "Acrux" abre um
 submenu: "Open in Acrux", que abre o arquivo no app de janela ao lado da
-DLL (`Acrux.exe`, como na pasta do setup, sem console), e "Convert to
-Parquet..." e "Convert to CSV...". O item só aparece
+DLL (`Acrux.exe`, como na pasta do setup, sem console); "Filter...", que
+abre o mesmo app com `--filter`, só a janela de filtro (2026-12-06; ver "A
+janela de filtro"); e "Convert to Parquet..." e "Convert to CSV...". O item só aparece
 nas extensões que o Acrux abre (as do "Abrir com" do setup), não em pastas
 nem em outros arquivos, e cada subitem some num arquivo que já está no
 formato dele, porque só poderia recusar. A decisão é pelo nome, sem abrir o
@@ -906,6 +941,34 @@ GitHub, fora da `master`, com o levantamento e os números do spike.
   desse teste pelo harness, o processo caiu com uma exceção não tratada
   (SIGABRT), cuja mensagem se perdeu; não se repetiu em 14 rodadas. Falar
   passou a não poder derrubar o app (`try` no `Say`).
+- **A janela de filtro** (`FilterWindow`, desenho do dono, 2026-12-06): o
+  app com `--filter <arquivo>` abre só ela, sem a grade (`App.Mode`; quem
+  chama é o "Filter..." do menu do Explorer e o `open gui --filter` do CLI).
+  As colunas à esquerda, com busca (700 não cabem numa lista sem ela), o
+  tipo e o funil da grade nas filtradas; à direita, o próprio dropdown do
+  cabeçalho, com "Apply" e "Revert" no lugar de "OK" e "Cancel" (a janela
+  tem o Cancel dela); embaixo, as linhas que passam. A semântica é a dos
+  cabeçalhos, pela mesma `Session`: a mesma coluna é OU, outra é E, e a
+  lista de uma coluna ignora o filtro dela. Três botões:
+  - **Open in Acrux:** a `MainWindow(Session)` recebe a sessão da janela,
+    com os filtros e as linhas, sem converter nem ler de novo, e a janela
+    fecha. A grade vira a janela principal do app;
+  - **Export to...:** o "Salvar como" do sistema, na pasta do arquivo, com
+    `<nome>_filtered`, Parquet ou "CSV for Excel" (outra extensão é
+    recusada). O parquet sai pelo processo filho (`ParquetExport`: o próprio
+    app com `--export-job`, 2 threads) e o CSV em faixas, com o progresso
+    na barra, sempre pelo `ExportTarget`. Durante o export, o Cancel vira
+    "Stop export", que mata o processo filho (ou para entre duas faixas do
+    CSV) e apaga a pasta `.partial`; fechar a janela também para o export;
+  - **Cancel:** fecha, e o temporário da conversão vai junto.
+
+  Conferido por um harness do Avalonia headless no arquivo de 700 colunas
+  (2026-12-06): as 700 colunas listadas, 3 valores aplicados (834.175 de
+  5M linhas; 1.175 na coluna de 12 mil valores, o número do CLI), a grade
+  aberta com o filtro e a janela fechada; o app como processo filho com o
+  modo "todos, menos esses" (as 242.800 linhas da categoria que sobrou, sem
+  os nulos); o "Stop export" depois de 2 s, sem processo nem pasta sobrando.
+  O teste com o mouse, no Windows e no Linux, é do dono.
 - **Lacunas conhecidas:** a grade fala pelo anunciador, sem a navegação de
   tabela do leitor de tela; o tema Fluent não segue o alto contraste (acima);
   e o Ctrl+C recusa mais de 1 milhão de células, uma trava provisória até o
@@ -1278,6 +1341,8 @@ o `Describe` lê a mensagem na cultura invariante.
 |---|---|
 | `src/Acrux.Core/DataFrameProvider.cs` | Detecção de formato pelo conteúdo, conversão para parquet, leitura via LazyFrame |
 | `src/Acrux.Core/CsvExport.cs` | Um plano gravado como CSV para o Excel desta máquina: o formato regional (`CsvConvention`), o BOM, as datas que o Excel reconhece, o fuso na hora local, os tipos que o CSV não guarda |
+| `src/Acrux.Core/ExportTarget.cs` | Um arquivo escrito inteiro ou nada: a pasta `.partial` ao lado da saída, as recusas (a saída é a entrada, é uma pasta) e a troca no fim |
+| `src/Acrux.Core/ParquetExport.cs` | As linhas que passam no filtro, gravadas em parquet num processo próprio (o mesmo programa, `--export-job`) com 2 threads do Polars |
 | `src/Acrux.Core/CsvSource.cs` | Como um CSV é lido, à parte do destino: codificação, cabeçalho e separador, vírgula decimal, a amostra de tipos com a nova tentativa e o erro com o separador |
 | `src/Acrux.Core/FilterEngine.cs` | Filtros via Polars (distintos, máscara e contagem), todos recebendo o filtro como `Expr` |
 | `src/Acrux.Core/FilterChoice.cs` | As marcações do filtro de uma coluna, sem tela: o que o usuário mudou sobre a base, e o filtro que o OK aplica ("só esses" ou "todos, menos esses") |
@@ -1295,8 +1360,9 @@ o `Describe` lê a mensagem na cultura invariante.
 | `src/Acrux.Avalonia/HighContrast.cs` | O alto contraste do sistema: o tema e as cores no Windows, a chave `contrast` do portal no Linux |
 | `src/Acrux.Avalonia/ErrorDialog.cs` | O erro que interrompe o pedido, numa janela, com a mensagem selecionável |
 | `src/Acrux.Avalonia/TerminalPanel.cs` | O terminal C#: o histórico, o código, Ctrl+Enter (ouvido no tunnel: a caixa de várias linhas trata o Enter), o limite de 1M linhas e "Undo step" |
-| `src/Acrux.Avalonia/Program.cs` | Entrada do app: as arenas do glibc, a limpeza de temporários órfãos, o arquivo recebido como argumento (duplo clique, "Abrir com") e `Environment.Exit(0)` |
+| `src/Acrux.Avalonia/Program.cs` | Entrada do app: as arenas do glibc, o processo filho do export (`--export-job`), a limpeza de temporários órfãos, o arquivo recebido como argumento (duplo clique, "Abrir com"), o modo `--filter` e `Environment.Exit(0)` |
 | `src/Acrux.Avalonia/MainWindow.cs` | A janela do app: abrir arquivo, a barra com a memória, a grade, o terminal, a costura dos filtros |
+| `src/Acrux.Avalonia/FilterWindow.cs` | A janela de filtro (`--filter`): as colunas, os valores da escolhida, as linhas que passam, "Open in Acrux" e "Export to..." |
 | `src/Acrux.Avalonia/FilterDropdown.cs` | O filtro do cabeçalho, como dropdown: os valores da coluna, a busca (no arquivo, numa lista cortada), "(Blanks)", o aviso de lista cortada |
 | `src/Acrux.Avalonia/ColumnChoice.cs` | O diálogo do botão "Columns": quais colunas a grade mostra |
 | `src/Acrux.Avalonia/TableChoice.cs` | Qual aba do xlsx ou tabela do SQLite abrir, quando há mais de uma |
@@ -1355,6 +1421,24 @@ o `Describe` lê a mensagem na cultura invariante.
   (`NativeHeap`, 2026-11-15): no arquivo de 700 colunas, teto de 3 GB e 60
   telas roladas, o pico de `RssAnon` caiu de 4,3 para 3,9 GB, e o app parado,
   de 4,2 para 3,4 GB.
+- **Escrever um arquivo largo estoura com muitas threads** (probe,
+  2026-12-06, no arquivo de 700 colunas × 5M, blocos de 200 mil linhas,
+  366 MB cada, teto de 8 GB). Num plano só, o Polars decodifica um bloco por
+  thread, com todas as colunas: com as 32 threads do laptop, gravar metade
+  do arquivo (2,45M linhas), com ou sem filtro, em parquet ou CSV, passou
+  de 8 GB e morreu. Com 4 threads, 3,5 GB; com 2, 2,1 GB e 13 s. O filtro
+  seletivo (1.175 linhas) passa com 434 MB: só as linhas que casam são
+  decodificadas nas outras colunas. Não resolveram: `lowMemory`,
+  `ParallelStrategy.None` (8,15 GB), grupos de linhas menores na saída, e
+  gravar em faixas e juntar as faixas num parquet (a junção relê as faixas
+  em paralelo e morre igual). O CSV em faixas de 200 mil linhas passou com
+  1,6 GB, com 32 threads. **O número de threads é do processo inteiro**: o
+  Polars.NET só lê o `ThreadPoolSize`, e o `POLARS_MAX_THREADS` vale quando
+  o Polars começa; por isso o processo filho, com a variável no
+  `ProcessStartInfo`. **Teste de memória com teto não protege o laptop:** o
+  teto limita só o processo medido. Com a VM ligada e ~9 GB livres, esses
+  probes de 8 GB levaram o kernel a matar o VS Code, o 1Password e um
+  terminal. Confira o `free -g` antes: o teto mais ~4 GB têm de caber.
 - **Memória no Windows se mede pelos bytes privados**
   (`Process.PrivateMemorySize64`), o equivalente do `RssAnon`.
 - **Filtrar ou ordenar com todas as colunas estoura, mesmo com `Limit` no
