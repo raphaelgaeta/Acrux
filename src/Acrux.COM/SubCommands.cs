@@ -138,16 +138,18 @@ internal sealed partial class ConvertCommand(string title, string target) : IExp
 }
 
 /// <summary>
-/// "Open in Acrux": the file in the window app, which sits next to this DLL
-/// as in the setup's folder ({app}\Acrux.exe) and takes the file as its
-/// argument, like a double click. The app is a window program: no console.
+/// The file in the window app, which sits next to this DLL as in the setup's
+/// folder ({app}\Acrux.exe) and takes the file as its argument, like a double
+/// click: "Open in Acrux" (the grid), or with <paramref name="option"/>
+/// "--filter", "Filter..." (the filter window alone). The app is a window
+/// program: no console.
 /// </summary>
 [GeneratedComClass]
-internal sealed partial class OpenCommand : IExplorerCommand
+internal sealed partial class OpenCommand(string title, string? option = null) : IExplorerCommand
 {
     public int GetTitle(IShellItemArray? psiItemArray, out nint ppszName)
     {
-        ppszName = Marshal.StringToCoTaskMemUni("Open in Acrux");
+        ppszName = Marshal.StringToCoTaskMemUni(title);
         return HResult.S_OK;
     }
 
@@ -193,6 +195,8 @@ internal sealed partial class OpenCommand : IExplorerCommand
             }
 
             var psi = new ProcessStartInfo(app) { UseShellExecute = false };
+            if (option is not null)
+                psi.ArgumentList.Add(option);
             psi.ArgumentList.Add(path);
             using var _ = Process.Start(psi);
             return HResult.S_OK;

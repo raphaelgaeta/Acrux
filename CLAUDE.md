@@ -300,8 +300,9 @@ roda o script depois de cada `dotnet publish` em pasta, sem rede:
 desde 2026-12-06, fora de todo pacote; a CI só confere, no job do Windows,
 que ele compila). Hoje o item "Acrux" abre um
 submenu: "Open in Acrux", que abre o arquivo no app de janela ao lado da
-DLL (`Acrux.exe`, como na pasta do setup, sem console), e "Convert to
-Parquet..." e "Convert to CSV...". O item só aparece
+DLL (`Acrux.exe`, como na pasta do setup, sem console); "Filter...", que
+abre o mesmo app com `--filter`, só a janela de filtro (2026-12-06; ver "A
+janela de filtro"); e "Convert to Parquet..." e "Convert to CSV...". O item só aparece
 nas extensões que o Acrux abre (as do "Abrir com" do setup), não em pastas
 nem em outros arquivos, e cada subitem some num arquivo que já está no
 formato dele, porque só poderia recusar. A decisão é pelo nome, sem abrir o
