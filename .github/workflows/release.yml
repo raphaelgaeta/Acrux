@@ -170,6 +170,10 @@ jobs:
       SSIGN_CRATE_SHA256: e907e2693da7693115c468a778bfeacc287eb21627f19fe94305fc7f4d469477
       SSIGN_CORE_CRATE: ssign-core-0.1.8
       SSIGN_CORE_CRATE_SHA256: 4bf469333bc1cb6d06b63b63f75845918cafac1a879efbcd8cb44130246bc1f1
+      # Jsign signs the context menu's package (ssign does no MSIX): the jar of
+      # the release that was read, as on Maven Central
+      JSIGN_URL: https://github.com/ebourg/jsign/releases/download/7.7/jsign-7.7.jar
+      JSIGN_SHA256: 61045bff112a523422fc0a8aa90b45c3606666608ad07b180809adc25dea4db1
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -219,12 +223,22 @@ jobs:
       # The Explorer context menu is an experiment, in no package yet: only
       # checked to compile. Native AOT doesn't compile across systems, so this
       # is the one job that can.
-      - name: "Context menu (Acrux.COM): compiles to a native DLL, shipped nowhere yet"
+      - name: "Context menu (Acrux.COM): the native DLL, and its package (sparse MSIX)"
         shell: pwsh
         run: |
           dotnet publish src/Acrux.COM/Acrux.COM.csproj -c Release -o out-com
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (-not (Test-Path out-com/Acrux.COM.dll)) { throw "no Acrux.COM.dll in out-com" }
+          # the package holds the manifest alone; /nv: the DLL and the logo it
+          # names are in the folder the package is registered with, not here
+          $makeappx = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\makeappx.exe" |
+            Where-Object { $_.Directory.Parent.Name -match '^\d+(\.\d+)+$' } |
+            Sort-Object { [version]$_.Directory.Parent.Name } | Select-Object -Last 1
+          if (-not $makeappx) { throw 'no makeappx.exe in the Windows SDK' }
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\msix" | Out-Null
+          Copy-Item src/Acrux.COM/AppxManifest.xml "$env:RUNNER_TEMP\msix\"
+          & $makeappx.FullName pack /o /nv /d "$env:RUNNER_TEMP\msix" /p out-com\Acrux.ContextMenu.msix
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Publish the desktop app (single file, self-contained)
         shell: pwsh
         run: |
@@ -245,6 +259,27 @@ jobs:
           $files = Get-OwnFiles
           Invoke-Ssign $files
           Assert-Signed $files
+          Invoke-Jsign out-com\Acrux.ContextMenu.msix
+          Assert-Signed out-com\Acrux.ContextMenu.msix
+      # An experiment, for now: does a runner register the signed package, as
+      # setup would? Over WinRM, on the VM, Add-AppxPackage failed ("Failed to
+      # initialize PLM"); the runner may run in another kind of session.
+      - name: "Context menu: register the signed package for this user, then remove it"
+        if: env.SIGN == 'true'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $dir = "$env:RUNNER_TEMP\menu"
+          New-Item -ItemType Directory -Force "$dir\Assets" | Out-Null
+          Copy-Item out-com\Acrux.COM.dll $dir
+          Add-Type -AssemblyName System.Drawing
+          $bmp = [System.Drawing.Bitmap]::new(44, 44); $bmp.Save("$dir\Assets\logo.png"); $bmp.Dispose()
+          Add-AppxPackage -Path out-com\Acrux.ContextMenu.msix -ExternalLocation $dir
+          $pkg = Get-AppxPackage Acrux.ContextMenu
+          $pkg | Format-List Name, Publisher, Version, PackageFullName, InstallLocation, SignatureKind, Status
+          if (-not $pkg) { throw 'registered, but Get-AppxPackage finds nothing' }
+          Remove-AppxPackage $pkg.PackageFullName
+          if (Get-AppxPackage Acrux.ContextMenu) { throw 'still registered after Remove-AppxPackage' }
       - name: "The zips: the single-file app, and the command line"
         shell: pwsh
         run: |
@@ -347,6 +382,14 @@ jobs:
             Acrux-*.zip
             Acrux-*-setup.exe
             acrux-cli-*.zip
+          retention-days: 7
+      # the menu's DLL and package, to try on the VM; in no release yet
+      - uses: actions/upload-artifact@v7
+        with:
+          name: context-menu
+          path: |
+            out-com/Acrux.COM.dll
+            out-com/Acrux.ContextMenu.msix
           retention-days: 7
 
   release:
