@@ -27,6 +27,7 @@ $OwnFiles = [ordered]@{
     'out-setup' = 'Acrux.exe', 'Acrux.dll', 'Acrux.Core.dll'
     'out-cli'   = 'acrux.exe', 'Acrux.Cli.dll', 'Acrux.Core.dll'
     'out'       = , 'Acrux.exe'   # the single file
+    'out-com'   = , 'Acrux.COM.dll'   # the context menu (its package: Invoke-Jsign)
 }
 
 function Install-SigningTools {

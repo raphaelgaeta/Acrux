@@ -4,6 +4,7 @@
 ;   /DPublishDir=<a self-contained, NOT single-file, publish of src/Acrux.Avalonia>
 ;   /DCliDir=<the same for src/Acrux.Cli, with Acrux.Cli.exe renamed acrux.exe>
 ;   /DCliFiles=<the [Files] entries installer/cli_files.py writes from the two>
+;   /DComDir=<the context menu's Acrux.COM.dll and Acrux.ContextMenu.msix>
 ; and, on a release, /DSign with the sign tool (see SignTool below).
 ; A folder install starts faster than the single-file exe and leaves nothing
 ; extracted under %TEMP%\.net.
@@ -19,6 +20,9 @@
 #endif
 #ifndef CliFiles
   #error Pass /DCliDir=... and /DCliFiles=... (installer/cli_files.py)
+#endif
+#ifndef ComDir
+  #error Pass /DComDir=... (the context menu's DLL and package)
 #endif
 
 #define VCRedistUrl "https://aka.ms/vs/17/release/vc_redist.x64.exe"
@@ -64,6 +68,10 @@ Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm
 ; unchecked: most people open files in the window; the command line takes
 ; 267 MB on disk (the download barely grows, see installer/cli_files.py)
 Name: cli; Description: "Install the acrux command and add it to PATH"; GroupDescription: "Command line:"; Flags: unchecked
+; checked (owner, 2026-12-15). Windows 11 only: its menu is the one that takes
+; a package's commands, and the package declares Windows 11 (MinVersion
+; 10.0.22000 in src/Acrux.COM/AppxManifest.xml)
+Name: contextmenu; Description: "Add Acrux to the right-click menu (Open, Filter, Convert)"; GroupDescription: "File Explorer:"; MinVersion: 10.0.22000
 
 [Files]
 ; the publish brings SkiaSharp's native debug symbols (~105 MB of .pdb): users don't need them
@@ -73,6 +81,14 @@ Source: "..\assets\brand\NOTICE.md"; DestDir: "{app}"; DestName: "NOTICE-logo.md
 ; the command line in {app}\cli, its own folder: there acrux.exe can't
 ; collide with Acrux.exe (Windows ignores case)
 #include CliFiles
+; The context menu: its DLL, the package that registers it (a sparse package,
+; the manifest alone) and what the package names in this folder, its external
+; location: the logo, and the icon of the menu item (AcruxCommand.GetIcon).
+; Registered in [Code], once the files are here.
+Source: "{#ComDir}\Acrux.COM.dll"; DestDir: "{app}"; Tasks: contextmenu; Flags: ignoreversion
+Source: "{#ComDir}\Acrux.ContextMenu.msix"; DestDir: "{app}"; Tasks: contextmenu; Flags: ignoreversion
+Source: "..\src\Acrux.COM\Assets\logo.png"; DestDir: "{app}\Assets"; Tasks: contextmenu; Flags: ignoreversion
+Source: "..\src\Acrux.Avalonia\Assets\acrux.ico"; DestDir: "{app}"; Tasks: contextmenu; Flags: ignoreversion
 
 [InstallDelete]
 ; Setup only overwrites, so a DLL the new version no longer ships would stay in
@@ -96,6 +112,10 @@ Type: filesandordirs; Name: "{app}\zh-Hans"
 Type: filesandordirs; Name: "{app}\zh-Hant"
 ; the command line comes back only if its option is checked again
 Type: filesandordirs; Name: "{app}\cli"
+; and the context menu's files, likewise
+Type: files; Name: "{app}\Acrux.ContextMenu.msix"
+Type: files; Name: "{app}\acrux.ico"
+Type: filesandordirs; Name: "{app}\Assets"
 
 [Icons]
 Name: "{autoprograms}\Acrux"; Filename: "{app}\Acrux.exe"
@@ -221,8 +241,75 @@ begin
   RegWriteExpandStringValue(HKCU, EnvKey, 'Path', Copy(S, 2, Length(S) - 2));
 end;
 
+// The context menu: the package registered for this user (Add-AppxPackage,
+// with {app} as its external location), as Microsoft's sparse package sample
+// for Inno Setup does (microsoft/WinAppCli, samples/sparse-app). The command
+// goes inline (-Command): a policy that only runs signed scripts would
+// refuse a script file.
+const
+  MenuPackage = 'Acrux.ContextMenu';
+
+// a PowerShell single-quoted literal
+function PSQuote(const S: String): String;
+begin
+  Result := S;
+  StringChangeEx(Result, '''', '''''', True);
+  Result := '''' + Result + '''';
+end;
+
+function PowerShell(const Command: String; var ResultCode: Integer): Boolean;
+begin
+  Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+    '-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "' + Command + '"',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+// The package away, and the DLL with it: the menu runs the DLL in a
+// dllhost.exe of its own that outlives the menu and holds the file, which
+// neither an update nor the uninstaller could then replace or delete.
+// Nothing to do when neither is there.
+procedure RemoveContextMenu;
+var
+  ResultCode: Integer;
+begin
+  PowerShell('Get-AppxPackage -Name ' + PSQuote(MenuPackage) + ' | Remove-AppxPackage', ResultCode);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /FI "IMAGENAME eq dllhost.exe" /FI "MODULES eq Acrux.COM.dll"',
+    '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+// Acrux installs either way: the menu is an option, as the runtime is.
+// The error is the deployment's HRESULT, which Microsoft's
+// "Troubleshooting packaging, deployment, and query of Windows apps" lists.
+procedure AddContextMenu;
+var
+  ResultCode: Integer;
+  App: String;
+begin
+  App := ExpandConstant('{app}');
+  if not PowerShell('try { Add-AppxPackage -Path ' + PSQuote(App + '\Acrux.ContextMenu.msix') +
+      ' -ExternalLocation ' + PSQuote(App) + ' -ErrorAction Stop } ' +
+      'catch { $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }; exit $e.HResult }',
+      ResultCode) then
+    SuppressibleMsgBox('Acrux is installed, but the right-click menu wasn''t added: PowerShell didn''t start (' +
+      SysErrorMessage(ResultCode) + ').', mbError, MB_OK, IDOK)
+  else if ResultCode <> 0 then
+    SuppressibleMsgBox(Format('Acrux is installed, but the right-click menu wasn''t added (error 0x%.8x). ' +
+      'Running setup again tries once more.', [ResultCode]), mbError, MB_OK, IDOK);
+end;
+
+// Before the files: [InstallDelete] and the copy replace the DLL, and an
+// update with the option unchecked leaves no menu behind
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  RemoveContextMenu;
+  Result := '';
+end;
+
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  // before the files go
+  if CurUninstallStep = usUninstall then
+    RemoveContextMenu;
   if CurUninstallStep = usPostUninstall then
     RemoveFromPath(CliFolder);
 end;
@@ -238,6 +325,11 @@ begin
     AddToPath(CliFolder)
   else
     RemoveFromPath(CliFolder);
+  if WizardIsTaskSelected('contextmenu') then
+  begin
+    WizardForm.StatusLabel.Caption := 'Adding Acrux to the right-click menu...';
+    AddContextMenu;
+  end;
   if not RedistDownloaded then
     Exit;
   WizardForm.StatusLabel.Caption := 'Installing the Microsoft Visual C++ runtime...';

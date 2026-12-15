@@ -261,25 +261,6 @@ jobs:
           Assert-Signed $files
           Invoke-Jsign out-com\Acrux.ContextMenu.msix
           Assert-Signed out-com\Acrux.ContextMenu.msix
-      # An experiment, for now: does a runner register the signed package, as
-      # setup would? Over WinRM, on the VM, Add-AppxPackage failed ("Failed to
-      # initialize PLM"); the runner may run in another kind of session.
-      - name: "Context menu: register the signed package for this user, then remove it"
-        if: env.SIGN == 'true'
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          $dir = "$env:RUNNER_TEMP\menu"
-          New-Item -ItemType Directory -Force "$dir\Assets" | Out-Null
-          Copy-Item out-com\Acrux.COM.dll $dir
-          Add-Type -AssemblyName System.Drawing
-          $bmp = [System.Drawing.Bitmap]::new(44, 44); $bmp.Save("$dir\Assets\logo.png"); $bmp.Dispose()
-          Add-AppxPackage -Path out-com\Acrux.ContextMenu.msix -ExternalLocation $dir
-          $pkg = Get-AppxPackage Acrux.ContextMenu
-          $pkg | Format-List Name, Publisher, Version, PackageFullName, InstallLocation, SignatureKind, Status
-          if (-not $pkg) { throw 'registered, but Get-AppxPackage finds nothing' }
-          Remove-AppxPackage $pkg.PackageFullName
-          if (Get-AppxPackage Acrux.ContextMenu) { throw 'still registered after Remove-AppxPackage' }
       - name: "The zips: the single-file app, and the command line"
         shell: pwsh
         run: |
@@ -315,20 +296,21 @@ jobs:
             & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp `
               "/DAppVersion=$version" "/DNumericVersion=$(($version -split '-')[0])" `
               "/DLabel=${{ needs.version.outputs.label }}" "/DPublishDir=$PWD\out-setup" `
-              "/DCliDir=$PWD\out-cli" "/DCliFiles=$clifiles" @sign `
+              "/DCliDir=$PWD\out-cli" "/DCliFiles=$clifiles" "/DComDir=$PWD\out-com" @sign `
               "/O$PWD" installer\acrux.iss
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           } finally {
             if ($env:SIGN -eq 'true') { Remove-SigningSession }
           }
       # the setup on the runner, which is disposable: installed with the
-      # command line option, acrux found through the user's PATH, the smoke
-      # test through it, then uninstalled with nothing left behind
+      # command line option and the context menu, acrux found through the
+      # user's PATH, the smoke test through it, then uninstalled with nothing
+      # left behind
       - name: "Installer: install with the command line, find acrux on PATH"
         shell: pwsh
         run: |
           $setup = (Get-Item Acrux-*-setup.exe).FullName
-          Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=cli', '/LOG=setup.log' -Wait
+          Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/TASKS=cli,contextmenu', '/LOG=setup.log' -Wait
           $app = "$env:LOCALAPPDATA\Programs\Acrux"
           if (-not (Test-Path "$app\Acrux.exe")) { Get-Content setup.log -Tail 40; throw "the app isn't installed in $app" }
           $userPath = [Environment]::GetEnvironmentVariable('Path', 'User')
@@ -342,6 +324,30 @@ jobs:
       - name: "Installer: the smoke test through the installed acrux"
         shell: bash
         run: bash tests/smoke/run.sh "$(cygpath -u "$LOCALAPPDATA")/Programs/Acrux/cli/acrux.exe"
+      # Signed (a tag, or a run with "sign"), the package registers: the
+      # menu's COM class then starts, in a dllhost.exe of its own that loads
+      # the installed DLL, as a right-click would. Unsigned (a pull request),
+      # Windows refuses the package: setup warns, and Acrux installs anyway.
+      - name: "Installer: the context menu"
+        shell: pwsh
+        run: |
+          $app = "$env:LOCALAPPDATA\Programs\Acrux"
+          $pkg = Get-AppxPackage Acrux.ContextMenu
+          Select-String -Path setup.log -Pattern 'right-click menu' | ForEach-Object Line
+          if ($env:SIGN -ne 'true') {
+            if ($pkg) { throw "an unsigned package registered: $($pkg.PackageFullName)" }
+            if (-not (Test-Path "$app\Acrux.COM.dll")) { throw "no Acrux.COM.dll in $app" }
+            exit 0
+          }
+          if (-not $pkg -or $pkg.Status -ne 'Ok') { Get-Content setup.log -Tail 40; throw "the package isn't registered: $($pkg | Out-String)" }
+          $pkg | Format-List Name, Publisher, Version, SignatureKind, Status
+          $clsid = ([xml](Get-Content src/Acrux.COM/AppxManifest.xml)).Package.Applications.Application.Extensions.Extension |
+            ForEach-Object { $_.ComServer.SurrogateServer.Class.Id } | Where-Object { $_ }
+          $menu = [Activator]::CreateInstance([Type]::GetTypeFromCLSID([guid]$clsid))
+          $hosts = Get-Process dllhost | Where-Object { $_.Modules.FileName -contains "$app\Acrux.COM.dll" }
+          if (-not $hosts) { throw "the COM class started, but no dllhost.exe loaded $app\Acrux.COM.dll" }
+          "dllhost $($hosts.Id -join ', ') runs $app\Acrux.COM.dll"
+          [void][Runtime.InteropServices.Marshal]::ReleaseComObject($menu)
       # what a user gets, as Windows sees it: every file of ours valid, by our
       # certificate, with Certum's timestamp
       - name: "Signing: setup, the installed files and the zips"
@@ -356,7 +362,7 @@ jobs:
           Expand-Archive acrux-cli-${{ needs.version.outputs.label }}-win-x64.zip "$zips\cli"
           Assert-Signed @(
             (Get-Item Acrux-*-setup.exe).FullName
-            "$app\Acrux.exe", "$app\Acrux.dll", "$app\Acrux.Core.dll", "$app\unins000.exe"
+            "$app\Acrux.exe", "$app\Acrux.dll", "$app\Acrux.Core.dll", "$app\unins000.exe", "$app\Acrux.COM.dll"
             "$app\cli\acrux.exe", "$app\cli\Acrux.Cli.dll", "$app\cli\Acrux.Core.dll"
             "$zips\app\Acrux.exe"
             "$zips\cli\acrux-cli\acrux.exe", "$zips\cli\acrux-cli\Acrux.Cli.dll", "$zips\cli\acrux-cli\Acrux.Core.dll"
@@ -375,6 +381,9 @@ jobs:
           if (Test-Path "$app\cli") { throw "$app\cli is still there" }
           if (($userPath -split ';') -contains "$app\cli") { throw "the user's PATH still has $app\cli: $userPath" }
           if (Test-Path "$app\Acrux.exe") { throw "the app is still there" }
+          # the menu's dllhost.exe held the DLL: it went, and the package too
+          if (Test-Path "$app\Acrux.COM.dll") { throw "Acrux.COM.dll is still there" }
+          if (Get-AppxPackage Acrux.ContextMenu) { throw "the context menu's package is still registered" }
       - uses: actions/upload-artifact@v7
         with:
           name: windows
@@ -382,14 +391,6 @@ jobs:
             Acrux-*.zip
             Acrux-*-setup.exe
             acrux-cli-*.zip
-          retention-days: 7
-      # the menu's DLL and package, to try on the VM; in no release yet
-      - uses: actions/upload-artifact@v7
-        with:
-          name: context-menu
-          path: |
-            out-com/Acrux.COM.dll
-            out-com/Acrux.ContextMenu.msix
           retention-days: 7
 
   release:
@@ -411,7 +412,10 @@ jobs:
           **Windows app** — run `Acrux-…-setup.exe`: it installs Acrux for your user,
           without admin rights. If the Microsoft Visual C++ runtime that Acrux needs
           is missing, setup downloads it from Microsoft and Windows asks for
-          permission to install it.
+          permission to install it. On Windows 11, setup also adds an "Acrux"
+          item to the right-click menu of Parquet, CSV, xlsx and SQLite files
+          (an option, checked by default): open the file, filter it, or convert
+          it to Parquet or to a CSV for Excel, written next to it.
 
           Or, without installing: unzip `Acrux-…-win-x64.zip` and run `Acrux.exe`
           (the .NET runtime is inside). This one needs the [Microsoft Visual C++
