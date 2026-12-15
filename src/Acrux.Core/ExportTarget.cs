@@ -52,6 +52,12 @@ public sealed class ExportTarget : IDisposable
         return new ExportTarget(target, work);
     }
 
+    /// <summary>
+    /// The target another process created (<see cref="Conversion.RunInWorkerAsync"/>):
+    /// the worker writes into its folder and commits; the creator deletes it.
+    /// </summary>
+    internal static ExportTarget Attach(string path, string work) => new(path, work);
+
     /// <summary>Moves a finished file from the work folder onto the output.</summary>
     public void Commit(string written) => File.Move(written, Path, overwrite: true);
 

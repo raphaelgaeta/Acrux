@@ -100,7 +100,8 @@ public static class CsvExport
     /// decoded (1,175 rows of that file: 1.5 GB in slices, 0.4 in one plan).
     /// </summary>
     public static async Task<CsvWritten> WriteInSlicesAsync(string parquet, Expr? filter, string output,
-        CsvConvention convention, string localZone, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
+        CsvConvention convention, string localZone, IProgress<string>? progress = null, IProgress<double>? fraction = null,
+        CancellationToken cancellationToken = default)
     {
         long rows = await FilterEngine.CountRowsAsync(parquet, cancellationToken: cancellationToken);   // metadata only
         // the filter's columns alone (0.3 s on that file)
@@ -135,8 +136,11 @@ public static class CsvExport
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 if (rows > slice)
+                {
                     progress?.Report(string.Create(CultureInfo.InvariantCulture,
                         $"Writing CSV: row {offset:N0} of {rows:N0}..."));
+                    fraction?.Report((double)offset / rows);
+                }
                 bool start = offset == 0;
                 zoned = await Task.Run(() =>
                 {
