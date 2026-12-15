@@ -159,7 +159,9 @@ jobs:
       # another thumbprint
       SIGNING_CERT: 8BF5CEDBE4D89FFC1FABA345BCB807D3F60A866A
       OP_EMAIL_REF: "op://Acrux CI/SimplySign/username"
-      OP_SEED_REF: "op://Acrux CI/SimplySign/otpauth"
+      # the otpauth:// URI, in the password field: logging in to SimplySign
+      # takes no password
+      OP_SEED_REF: "op://Acrux CI/SimplySign/password"
       OP_CLI_URL: https://cache.agilebits.com/dist/1P/op2/pkg/v2.43.0/op_windows_amd64_v2.43.0.zip
       OP_CLI_SHA256: f78e23d281b818f10420cc8380a0e8991f51e746f8e06e1f992ef9b296abc12b
       # ssign gets the seed: these are the crates that were read. A new

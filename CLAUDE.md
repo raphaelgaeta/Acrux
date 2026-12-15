@@ -620,7 +620,8 @@ cada arquivo.
   no workflow. Não assina MSI nem MSIX;
 - **o login:** o e-mail e a semente do código de uso único (a URI
   `otpauth://`: SHA-256, 6 dígitos, 30 s) ficam no 1Password, no item
-  `SimplySign` do cofre `Acrux CI` (campos `username` e `otpauth`). O job os
+  `SimplySign` do cofre `Acrux CI` (a URI no campo de senha, que o login do
+  SimplySign não usa: `username` e `password`). O job os
   lê com o `op` 2.43.0 (versão e hash fixos, assinatura da Agilebits
   conferida) e uma conta de serviço que só lê esse cofre; o token dela é o
   segredo `OP_SERVICE_ACCOUNT_TOKEN` do Environment. Os valores ficam no
