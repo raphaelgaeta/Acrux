@@ -31,7 +31,10 @@ The latest build is on the [Releases](https://github.com/raphaelgaeta/Acrux/rele
   your PC doesn't have it, setup downloads it from Microsoft, and Windows asks
   for permission to install it. Setup also puts Acrux in Explorer's
   **Open with** menu for Parquet, CSV, xlsx and SQLite files, and a Parquet
-  file opens in Acrux with a double click.
+  file opens in Acrux with a double click. On Windows 11, it adds an
+  **Acrux** item to the right-click menu of those files (an option, checked
+  by default): open the file, filter it, or convert it to Parquet or to a CSV
+  for Excel, written next to it.
 - **Windows app, no install** — `Acrux-vX.Y.Z-win-x64.zip`: unzip it and run
   `Acrux.exe` (the .NET runtime is inside), or drop a file on it. It needs the
   [Microsoft Visual C++ Redistributable (x64)](https://aka.ms/vs/17/release/vc_redist.x64.exe),

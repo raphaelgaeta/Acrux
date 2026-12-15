@@ -83,7 +83,8 @@ aberto e os argumentos conferidos pelo `pgrep`, e a recusa sem `DISPLAY`.
 **`convert <arquivo> --to <parquet|csv> --output <arquivo> [--table
 <nome>] [--where col=valor]...`** (desenho do dono, 2026-12-05 e 06) grava o
 arquivo como os outros comandos o leem (tipos, datas, codificação), pelo
-`EnsureParquetAsync`:
+`EnsureParquetAsync`. A conversão fica no Core (`Conversion`), que a janela
+de conversão do app também usa (ver "A janela de conversão"):
 - **a pasta de trabalho fica ao lado da saída** (`<saída>.partial`, com os
   temporários da conversão), e o resultado só é movido para a saída no fim
   (`ExportTarget`, no Core, que a janela de filtro também usa). Uma conversão
@@ -143,8 +144,8 @@ Quatro projetos sob `src/`, agregados pelo `Acrux.sln` da raiz: `Acrux.Core`
 (net10.0, o app de janela, com `AssemblyName` `Acrux`: o executável é o
 `Acrux.exe` no Windows e o `Acrux` no Linux; ver "O app no Avalonia") e
 `Acrux.Cli` (net10.0, console), que referenciam o Core, e `Acrux.COM` (o menu
-de contexto do Explorer, só Windows, em experiência; ver "O menu de contexto
-do Windows 11"), que não o referencia. O app
+de contexto do Explorer, só Windows; ver "O menu de contexto do Windows
+11"), que não o referencia. O app
 WinForms (`src/Acrux.WinForms`, só Windows) saiu na troca, em 2026-11-16: o
 histórico do git o guarda. `dotnet build` na raiz basta, mas
 **`dotnet run` e `dotnet publish` exigem apontar o projeto**: na raiz o `run`
@@ -292,33 +293,56 @@ roda o script depois de cada `dotnet publish` em pasta, sem rede:
     o instalador escreveu. Um app que se registrasse a cada abertura
     gravaria no registro de quem usa o zip, e deixaria um "Abrir com"
     apontando para um `.exe` apagado.
-  - **Verbos extras** (um "Acrux: schema" no clique direito) cairiam no
-    "Mostrar mais opções" do Windows 11. O menu principal exige
+  - **Verbos no `[Registry]`** (um "Acrux: schema" no clique direito)
+    cairiam no "Mostrar mais opções" do Windows 11. O menu principal exige
     `IExplorerCommand` numa DLL COM nativa, num pacote MSIX ou sparse, que
-    precisa de assinatura. Por ora, só o "Abrir com"; o menu está em
-    experiência no `src/Acrux.COM` (abaixo).
+    precisa de assinatura: é o menu de contexto (abaixo), outra opção do
+    setup.
+- **O menu de contexto é uma opção do setup, marcada** (desenho do dono,
+  2026-12-15): "Add Acrux to the right-click menu", só no Windows 11
+  (`MinVersion: 10.0.22000`, a mesma do manifesto: o menu do Windows 10 não
+  recebe comandos de pacote). O setup copia a DLL, o pacote, o logo e o
+  ícone para `{app}` e registra o pacote para o usuário, com `{app}` como
+  pasta externa, pelo PowerShell em linha (`-Command`: uma política que só
+  roda scripts assinados recusaria um `-File`), como o exemplo da Microsoft
+  para o Inno Setup (`microsoft/WinAppCli`, `samples/sparse-app`). Onde
+  difere do exemplo:
+  - **uma falha não desfaz a instalação:** lá o app precisa da identidade
+    do pacote; aqui o menu é um extra. O setup avisa com o HRESULT do
+    `Add-AppxPackage`, e o Acrux se instala, como no runtime do Visual C++;
+  - **antes de copiar, o registro anterior sai** (`PrepareToInstall`), e o
+    `dllhost` que segura a DLL é encerrado (`taskkill` com o filtro
+    `MODULES eq Acrux.COM.dll`). Assim a DLL nova substitui a velha, uma
+    atualização com a opção desmarcada não deixa menu, e o mesmo pacote
+    nunca é registrado duas vezes (o exemplo tenta e trata o `0x80073CFB`).
+    Por isso a versão do pacote fica fixa (`1.0.0.0`). Um pacote de
+    desenvolvimento (`build-and-register.ps1`) tem o mesmo nome e sai junto;
+  - **o desinstalador** faz o mesmo antes de apagar os arquivos
+    (`usUninstall`).
 
-**O menu de contexto do Windows 11** (`src/Acrux.COM`, experiência do dono
-desde 2026-12-06, fora de todo pacote; a CI só confere, no job do Windows,
-que ele compila). Hoje o item "Acrux" abre um
-submenu: "Open in Acrux", que abre o arquivo no app de janela ao lado da
-DLL (`Acrux.exe`, como na pasta do setup, sem console); "Filter...", que
-abre o mesmo app com `--filter`, só a janela de filtro (2026-12-06; ver "A
-janela de filtro"); e "Convert to Parquet..." e "Convert to CSV...". O item só aparece
-nas extensões que o Acrux abre (as do "Abrir com" do setup), não em pastas
-nem em outros arquivos, e cada subitem some num arquivo que já está no
-formato dele, porque só poderia recusar. A decisão é pelo nome, sem abrir o
-arquivo, que atrasaria todo clique direito; um tipo que o CSV não guarda (o
-`tipos.parquet`) só aparece quando o CLI recusa. O clique chama o
-CLI (`cli\acrux.exe` ao lado da DLL, onde o setup o põe) com o `convert`. A
-saída fica na mesma pasta, com o mesmo nome e a extensão nova; se ela já
-existe, aparece um aviso e nada é convertido. É um primeiro passo, só para
-testar: num xlsx ou `.db` com duas ou mais tabelas, o CLI recusa, e o
-console dele fecha no fim, levando um erro junto. O desenho conversado com o
-dono, ainda sem decisão, é o menu escolher a ação e chamar o app, com um modo
-de conversão que escolhe a aba ou tabela no `TableChoice`. Rodar o Core
-dentro da DLL não serve: ela vive no processo do Explorer, não tem janela e
-não compila o Core em AOT (o terminal C# gera código em tempo de execução).
+**O menu de contexto do Windows 11** (`src/Acrux.COM`; experiência do dono
+desde 2026-12-06, no setup desde 2026-12-15, com o desenho "Convert pelo
+app, opção marcada"). O item "Acrux" abre um submenu:
+- **"Open in Acrux":** o arquivo no app de janela ao lado da DLL
+  (`Acrux.exe`, como na pasta do setup, sem console);
+- **"Filter...":** o app com `--filter`, só a janela de filtro (ver "A
+  janela de filtro");
+- **"Convert to Parquet..." e "Convert to CSV...":** o app com `--convert
+  parquet|csv`, a janela de conversão (ver "A janela de conversão", em "O app
+  no Avalonia"). Até 2026-12-15 o clique chamava o CLI, que recusava um xlsx
+  de duas abas e fechava o console levando o erro junto; o app escolhe a
+  aba e mostra o resultado, e o CLI, opção desmarcada do setup, não precisa
+  estar instalado.
+
+O item só aparece nas extensões que o Acrux abre (as do "Abrir com" do
+setup), não em pastas nem em outros arquivos, e **some com mais de um item
+selecionado** (desenho do dono, 2026-12-15): cada ação recebe um arquivo, e
+agir só sobre o primeiro enganaria. Cada "Convert" some num arquivo que já
+está no formato dele, porque só poderia recusar. A decisão é pelo nome, sem
+abrir o arquivo, que atrasaria todo clique direito; um tipo que o CSV não
+guarda (o `tipos.parquet`) só aparece quando a janela recusa. Rodar o Core
+dentro da DLL não serve: ela não tem janela e não compila o Core em AOT (o
+terminal C# gera código em tempo de execução).
 - **uma DLL COM nativa pelo Native AOT** (`PublishAot` + `NativeLib=Shared`):
   ela exporta o `DllGetClassObject`, e o Explorer a carrega sem .NET na
   máquina. As interfaces do Windows estão redeclaradas no `ComInterop.cs`,
@@ -338,45 +362,61 @@ não compila o Core em AOT (o terminal C# gera código em tempo de execução).
 - **o nome é `Acrux.COM.dll`, nunca `Acrux.dll`**, que é a DLL do app: na
   mesma pasta, uma sobrescreveria a outra;
 - **o CLSID é próprio** (no `AcruxCommand.cs` e duas vezes no
-  `AppxManifest.xml`; mudou um, mude os três). O do exemplo-base continua
-  registrado na VM pelo pacote de teste dele (`TerminalAqui.ContextMenu`);
+  `AppxManifest.xml`; mudou um, mude os três; o teste da CI lê o do
+  manifesto). O do exemplo-base continua registrado na VM pelo pacote de
+  teste dele (`TerminalAqui.ContextMenu`);
+- **o pacote sparse:** a `.msix` leva só o manifesto, que diz onde o item
+  aparece e qual DLL o implementa. A DLL, o logo (`Assets\logo.png`, o
+  quadro de 256 px do `acrux.ico`, como está) e o ícone ficam na pasta dada
+  ao `Add-AppxPackage -ExternalLocation`, a `{app}` do setup. A CI monta o
+  pacote (`makeappx pack /nv`) e, num release, o Jsign o assina (ver "A
+  assinatura do Windows"). **O `Publisher` do manifesto é o Subject do
+  certificado**, como o Windows o escreve (`S=` para o estado): renovado
+  com outro Subject, mude o manifesto, ou o Jsign e o Windows recusam o
+  pacote. Com o certificado da Certum, o Windows confia no pacote sem
+  importar nada; o próprio de antes (`CN=AcruxDev`) só registrava depois de
+  importado no `LocalMachine\TrustedPeople`, como admin (`0x800B0109` no
+  log `AppxDeployment-Server` da VM, 2026-12-06). A Store re-assina só o
+  MSIX completo, e o pacote sparse não vai para ela;
+- **testado na CI, pelo setup:** o runner registra o pacote, onde o WinRM
+  da VM não consegue (abaixo). Numa execução assinada, o job instala com a
+  opção, confere o pacote (`Status` `Ok`), cria o objeto COM pelo CLSID e
+  confere que um `dllhost` carregou a DLL de `{app}`, como um clique
+  direito faria; depois da desinstalação, nem o pacote nem a DLL ficam. Num
+  PR, sem assinatura, o Windows recusa o pacote: o job confere que o setup
+  avisa e instala o Acrux mesmo assim;
+- **a DLL roda num `DllHost.exe /Processid:{CLSID}` próprio**, na sessão do
+  usuário e fora do `explorer.exe`: um travamento dela não derruba o
+  Explorer. Medido na VM com o pacote do exemplo, que tem o mesmo
+  `SurrogateServer` (2026-12-06). **Esse `dllhost` não fecha sozinho logo:**
+  estava vivo havia mais de uma hora, e enquanto vive a DLL fica presa (o
+  Native AOT nunca a descarrega). Por isso o setup, o desinstalador e os
+  dois scripts o encerram antes de trocar ou apagar a DLL: o setup pelo
+  módulo carregado, os scripts pelo CLSID do manifesto na linha de comando
+  (um CLSID vazio pararia o script, porque o filtro casaria com todo
+  `dllhost`);
 - **só compila no Windows:** o Native AOT não compila de um sistema para
-  outro. No Linux, o `dotnet build` confere o código; a DLL sai do
+  outro. No Linux, o `dotnet build` confere o código; a DLL sai do job do
+  Windows da CI, ou, para testar uma mudança sem esperar a CI, do
   `build-and-register.ps1`, na VM (pede o .NET 10, o Build Tools com o C++,
-  que traz o `makeappx` e o `signtool`, e o repositório inteiro, não só a
-  pasta). Ele encerra o `dllhost` que segura a DLL (abaixo) e esvazia
-  `%LOCALAPPDATA%\Acrux.COM`, que monta como a pasta do setup (~0,5 GB):
+  que traz o `makeappx` e o `signtool`, o SimplySign Desktop logado e o
+  repositório inteiro, não só a pasta). Ele encerra o `dllhost` que segura
+  a DLL e esvazia `%LOCALAPPDATA%\Acrux.COM`, que monta como a pasta do
+  setup (~0,5 GB):
   - o app de janela, publicado como na CI (self-contained, em pasta);
   - a DLL do menu ao lado dele;
   - o CLI em `cli\`, renomeado para `acrux.exe`, como no setup;
   - o `acrux.ico` do app, que é o ícone do item (o menu usa os quadros de 16
-    a 32 px, que o `.ico` já tem);
+    a 32 px, que o `.ico` já tem), e o logo;
   - nenhum `.pdb`.
 
-  Depois monta o `.msix` só com o manifesto
-  (pacote sparse), assina com um certificado próprio (`CN=AcruxDev`) e
-  registra com `Add-AppxPackage -ExternalLocation`. O `unregister.ps1`
-  desfaz. **O registro tem de rodar na sessão do dono:** pelo WinRM
-  (`vm-windows-ps`), o `Add-AppxPackage` falha com `0x80070005` ("Failed to
-  initialize PLM");
-- **o certificado próprio exige admin em cada máquina:** com ele só no
-  `CurrentUser\TrustedPeople`, o registro falhou com `0x800B0109` (log
-  `AppxDeployment-Server` da VM, 2026-12-06), embora a documentação da
-  Microsoft diga que basta. Passou depois do `Import-Certificate` no
-  `LocalMachine\TrustedPeople`, num PowerShell de admin, e o script imprime
-  esse comando. Para o público, o pacote sparse precisa de um certificado
-  em que todo Windows confia (ver "A assinatura do Windows", em Release; o
-  `ssign` não assina MSIX, então o pacote sai do `signtool` na VM); a Store
-  re-assina só o MSIX completo, e o pacote sparse não vai para ela;
-- **a DLL roda num `DllHost.exe /Processid:{CLSID}` próprio**, na sessão do
-  usuário e fora do `explorer.exe`: um travamento dela não derruba o
-  Explorer. Medido na VM com o pacote do exemplo, que tem o mesmo
-  `SurrogateServer` (2026-12-06); falta conferir com a do Acrux. **Esse
-  `dllhost` não fecha sozinho logo:** estava vivo havia mais de uma hora, e
-  enquanto vive a DLL fica presa (o Native AOT nunca a descarrega). Por isso
-  os dois scripts o encerram, achando-o pelo CLSID do manifesto na linha de
-  comando; um CLSID vazio pararia o script, porque o filtro casaria com
-  todo `dllhost`;
+  Depois monta o `.msix` só com o manifesto, assina com o certificado do
+  release pelo `signtool` (`/sha1` com o thumbprint, carimbo da Certum) e
+  registra com `Add-AppxPackage -ExternalLocation`. O pacote tem o nome do
+  do setup: vale o último registrado, e o setup, rodado de novo, o toma de
+  volta. O `unregister.ps1` desfaz. **O registro tem de rodar na sessão do
+  dono:** pelo WinRM (`vm-windows-ps`), o `Add-AppxPackage` falha com
+  `0x80070005` ("Failed to initialize PLM");
 - **o restore no laptop avisa (NU1903)** que o `Microsoft.DotNet.ILCompiler`
   10.0.11 tem o CVE-2026-111497 (Brotli do .NET, corrigido na 10.0.14): é o
   .NET do Fedora, 10.0.11. A VM e a CI usam o SDK 10.0.404 (runtime 10.0.15),
@@ -595,9 +635,10 @@ cada arquivo.
   assinaturas por mês, e um release faz umas 9;
 - **o que é assinado:** os nossos binários de cada publish, antes dos zips e
   do setup (`$OwnFiles`: `Acrux.exe`, `Acrux.dll` e `Acrux.Core.dll` do app,
-  `acrux.exe`, `Acrux.Cli.dll` e `Acrux.Core.dll` do CLI, e o single-file);
-  e o setup, o desinstalador e as cópias temporárias que o setup faz de si
-  mesmo, pelo `SignTool` do Inno (`/DSign`). Assinar o `setup.exe` depois
+  `acrux.exe`, `Acrux.Cli.dll` e `Acrux.Core.dll` do CLI, o single-file e o
+  `Acrux.COM.dll` do menu); o pacote do menu (`Acrux.ContextMenu.msix`),
+  pelo Jsign; e o setup, o desinstalador e as cópias temporárias que o setup
+  faz de si mesmo, pelo `SignTool` do Inno (`/DSign`). Assinar o `setup.exe` depois
   deixaria essas cópias sem assinatura, e a documentação do Inno cita uma
   regra do Defender que as bloqueia. DLLs de terceiros, não: seria atestar
   código que não compilamos (as do .NET vêm assinadas pela Microsoft).
@@ -618,6 +659,18 @@ cada arquivo.
   crates `ssign` e `ssign-core` contra os que foram lidos. **Ele recebe a
   semente: versão nova só depois de ler a diferença**, com os hashes novos
   no workflow. Não assina MSI nem MSIX;
+- **o pacote do menu, pelo Jsign** (github.com/ebourg/jsign, Apache-2.0),
+  que fala com a Certum desde a 7.7 (2026-12-15): `--storetype
+  CERTUMCLOUD`, com o e-mail e a semente crua (o `secret=` da URI) numa
+  variável de ambiente (`email|semente`), o mesmo client OAuth do
+  SimplySign Desktop e o carimbo da Certum (`--tsaurl`; o padrão dele é o
+  da DigiCert). O token fica numa pasta própria (`-Djsign.cachedir`),
+  apagada no fim, como a sessão do `ssign`. O jar é o do release lido, com
+  o SHA-256 no workflow (o mesmo do Maven Central; a assinatura PGP é do
+  autor, a chave que a Apache lista para ele), e roda no Java do runner. O
+  Jsign confere que o `Publisher` do manifesto é o Subject do certificado.
+  Testado em 2026-12-15: o pacote assinado registrou no runner
+  (`SignatureKind` `Developer`, `Status` `Ok`);
 - **o login:** o e-mail e a semente do código de uso único (a URI
   `otpauth://`: SHA-256, 6 dígitos, 30 s) ficam no 1Password, no item
   `SimplySign` do cofre `Acrux CI` (a URI no campo de senha, que o login do
@@ -1025,6 +1078,41 @@ GitHub, fora da `master`, com o levantamento e os números do spike.
   modo "todos, menos esses" (as 242.800 linhas da categoria que sobrou, sem
   os nulos); o "Stop export" depois de 2 s, sem processo nem pasta sobrando.
   O teste com o mouse, no Windows e no Linux, é do dono.
+- **A janela de conversão** (`ConvertWindow`, desenho do dono, 2026-12-15):
+  o app com `--convert csv|parquet <arquivo>` abre só ela (`App.Mode`; quem
+  chama é o "Convert to..." do menu do Explorer). Ela grava ao lado do
+  arquivo, com o mesmo nome e a extensão nova, pelo `Conversion` do Core, a
+  mesma conversão do `acrux convert`:
+  - **um arquivo de duas ou mais abas ou tabelas** pede a escolha no
+    `TableChoice`, e a saída leva o nome dela: `vendas_Plan1.csv`. Um
+    caractere que o Windows não aceita num nome vira `_`. "Cancel" fecha
+    sem gravar;
+  - **a saída que já existe** pergunta antes: "Replace", "Save as..." (o
+    "Salvar como" do sistema, na mesma pasta) ou "Cancel";
+  - **durante a conversão**, o nome de cada lado, a pasta, a barra (que
+    mede as faixas do CSV; antes delas, ou num parquet, ela só se move) e o
+    passo atual. A conversão roda num processo filho, o próprio app com
+    `--convert-job` (`Conversion.RunInWorkerAsync`), como o export de
+    parquet: "Stop", o Esc ou fechar a janela o encerram a qualquer momento,
+    mesmo no meio de uma leitura nativa, e a pasta `.partial` vai junto; o
+    arquivo que estava lá fica. Faltar memória derruba o filho, não a
+    janela, que diz o código de saída;
+  - **no fim:** quantas linhas, o tamanho e o tempo, as linhas do formato
+    do CSV (as que o CLI escreve no stderr) e o aviso das linhas que o Excel
+    não abre. Três botões: "Show in folder" (o Explorer com o arquivo
+    selecionado; no Linux, a pasta), "Open in Acrux" (o app de novo, com a
+    saída) e "Close";
+  - **um erro** fica na janela, em vermelho e selecionável, e um leitor de
+    tela ouve o início, o fim, a parada e o erro, pelo anunciador da grade.
+
+  Conferido num Xvfb, num contêiner Debian 13, com o app publicado
+  (2026-12-15): CSV → parquet, a pergunta da saída que existe ("Cancel"
+  deixa o arquivo como estava; "Replace" grava), a aba de um xlsx
+  (`planilha_Estoque.csv`, com BOM, `;` e vírgula decimal), a recusa do
+  `tipos.parquet` (binário, lista e duração), "Open in Acrux" (a grade com a
+  saída, e a janela fechada) e o "Stop" no arquivo de 700 colunas × 5M, já
+  nas faixas do CSV, sem processo nem pasta sobrando. O teste no Windows,
+  pelo menu, é do dono.
 - **Lacunas conhecidas:** a grade fala pelo anunciador, sem a navegação de
   tabela do leitor de tela; o tema Fluent não segue o alto contraste (acima);
   e o Ctrl+C recusa mais de 1 milhão de células, uma trava provisória até o
@@ -1398,6 +1486,7 @@ o `Describe` lê a mensagem na cultura invariante.
 | `src/Acrux.Core/DataFrameProvider.cs` | Detecção de formato pelo conteúdo, conversão para parquet, leitura via LazyFrame |
 | `src/Acrux.Core/CsvExport.cs` | Um plano gravado como CSV para o Excel desta máquina: o formato regional (`CsvConvention`), o BOM, as datas que o Excel reconhece, o fuso na hora local, os tipos que o CSV não guarda |
 | `src/Acrux.Core/ExportTarget.cs` | Um arquivo escrito inteiro ou nada: a pasta `.partial` ao lado da saída, as recusas (a saída é a entrada, é uma pasta) e a troca no fim |
+| `src/Acrux.Core/Conversion.cs` | A conversão do `acrux convert` e da janela de conversão: o arquivo em parquet ou CSV, ao lado da saída, e o processo filho (`--convert-job`) que a janela usa |
 | `src/Acrux.Core/ParquetExport.cs` | As linhas que passam no filtro, gravadas em parquet num processo próprio (o mesmo programa, `--export-job`) com 2 threads do Polars |
 | `src/Acrux.Core/CsvSource.cs` | Como um CSV é lido, à parte do destino: codificação, cabeçalho e separador, vírgula decimal, a amostra de tipos com a nova tentativa e o erro com o separador |
 | `src/Acrux.Core/FilterEngine.cs` | Filtros via Polars (distintos, máscara e contagem), todos recebendo o filtro como `Expr` |
@@ -1416,8 +1505,9 @@ o `Describe` lê a mensagem na cultura invariante.
 | `src/Acrux.Avalonia/HighContrast.cs` | O alto contraste do sistema: o tema e as cores no Windows, a chave `contrast` do portal no Linux |
 | `src/Acrux.Avalonia/ErrorDialog.cs` | O erro que interrompe o pedido, numa janela, com a mensagem selecionável |
 | `src/Acrux.Avalonia/TerminalPanel.cs` | O terminal C#: o histórico, o código, Ctrl+Enter (ouvido no tunnel: a caixa de várias linhas trata o Enter), o limite de 1M linhas e "Undo step" |
-| `src/Acrux.Avalonia/Program.cs` | Entrada do app: as arenas do glibc, o processo filho do export (`--export-job`), a limpeza de temporários órfãos, o arquivo recebido como argumento (duplo clique, "Abrir com"), o modo `--filter` e `Environment.Exit(0)` |
+| `src/Acrux.Avalonia/Program.cs` | Entrada do app: as arenas do glibc, os processos filhos do export e da conversão (`--export-job`, `--convert-job`), a limpeza de temporários órfãos, o arquivo recebido como argumento (duplo clique, "Abrir com"), os modos `--filter` e `--convert` e `Environment.Exit(0)` |
 | `src/Acrux.Avalonia/MainWindow.cs` | A janela do app: abrir arquivo, a barra com a memória, a grade, o terminal, a costura dos filtros |
+| `src/Acrux.Avalonia/ConvertWindow.cs` | A janela de conversão (`--convert`): a aba ou tabela, a saída que já existe, o progresso com "Stop", e "Show in folder", "Open in Acrux" e "Close" no fim |
 | `src/Acrux.Avalonia/FilterWindow.cs` | A janela de filtro (`--filter`): as colunas, os valores da escolhida, as linhas que passam, "Open in Acrux" e "Export to..." |
 | `src/Acrux.Avalonia/FilterDropdown.cs` | O filtro do cabeçalho, como dropdown: os valores da coluna, a busca (no arquivo, numa lista cortada), "(Blanks)", o aviso de lista cortada |
 | `src/Acrux.Avalonia/ColumnChoice.cs` | O diálogo do botão "Columns": quais colunas a grade mostra |
@@ -1434,8 +1524,8 @@ o `Describe` lê a mensagem na cultura invariante.
 | `installer/rpm/acrux.spec` | O RPM do Copr: reempacota o release em `acrux` (CLI) e `acrux-desktop` (app); o `.copr/Makefile` baixa o release e monta o pacote fonte |
 | `installer/deb/build-deb.sh` | Os `.deb` do Debian e do Ubuntu, dos mesmos arquivos do release; o `test-deb.sh` os instala e testa num contêiner |
 | `src/Acrux.Cli/Program.cs` | CLI: rota de leitura escolhida pelo formato detectado; `head` usa o caminho da grade |
-| `src/Acrux.COM/AcruxCommand.cs` | O item do menu de contexto do Windows 11 (`IExplorerCommand`), com a fábrica e as exportações COM ao lado; o `AppxManifest.xml` diz onde ele aparece |
-| `src/Acrux.COM/SubCommands.cs` | O submenu do item: a lista que o Explorer percorre e os itens dela |
+| `src/Acrux.COM/AcruxCommand.cs` | O item do menu de contexto do Windows 11 (`IExplorerCommand`), que some com mais de um arquivo selecionado, com a fábrica e as exportações COM ao lado; o `AppxManifest.xml` diz onde ele aparece |
+| `src/Acrux.COM/SubCommands.cs` | O submenu do item: a lista que o Explorer percorre e os itens dela, que chamam o app (`--filter`, `--convert`) |
 
 ### Princípios de design (não violar)
 
