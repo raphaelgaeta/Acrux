@@ -383,12 +383,21 @@ terminal C# gera código em tempo de execução).
   opção, confere o pacote (`Status` `Ok`), cria o objeto COM pelo CLSID e
   confere que um `dllhost` carregou a DLL de `{app}`, como um clique
   direito faria; depois da desinstalação, nem o pacote nem a DLL ficam. Num
-  PR, sem assinatura, o Windows recusa o pacote: o job confere que o setup
-  avisa e instala o Acrux mesmo assim;
+  PR, sem assinatura, o Windows recusa o pacote (`0x800B0100`, sem
+  assinatura): o job confere que o setup avisa e instala o Acrux mesmo
+  assim. Passou nos dois casos em 2026-12-15 (execução assinada
+  49599468440);
+- **testado na VM pelo dono** (2026-12-15), com o setup assinado dessa
+  execução: o setup tirou o pacote de teste antigo (`CN=AcruxDev`, o mesmo
+  nome) e registrou o novo; o menu apareceu, e o "Convert to Parquet..." de
+  um xlsx de duas abas gravou `planilha_Vendas.parquet`. Não foram vistos
+  na VM: o item sumindo com dois arquivos, a pergunta da saída que existe,
+  o "Stop" e os botões do fim (conferidos no Xvfb, em "A janela de
+  conversão");
 - **a DLL roda num `DllHost.exe /Processid:{CLSID}` próprio**, na sessão do
   usuário e fora do `explorer.exe`: um travamento dela não derruba o
   Explorer. Medido na VM com o pacote do exemplo, que tem o mesmo
-  `SurrogateServer` (2026-12-06). **Esse `dllhost` não fecha sozinho logo:**
+  `SurrogateServer` (2026-12-06), e com o do Acrux no teste da CI. **Esse `dllhost` não fecha sozinho logo:**
   estava vivo havia mais de uma hora, e enquanto vive a DLL fica presa (o
   Native AOT nunca a descarrega). Por isso o setup, o desinstalador e os
   dois scripts o encerram antes de trocar ou apagar a DLL: o setup pelo
@@ -1111,8 +1120,9 @@ GitHub, fora da `master`, com o levantamento e os números do spike.
   (`planilha_Estoque.csv`, com BOM, `;` e vírgula decimal), a recusa do
   `tipos.parquet` (binário, lista e duração), "Open in Acrux" (a grade com a
   saída, e a janela fechada) e o "Stop" no arquivo de 700 colunas × 5M, já
-  nas faixas do CSV, sem processo nem pasta sobrando. O teste no Windows,
-  pelo menu, é do dono.
+  nas faixas do CSV, sem processo nem pasta sobrando. No Windows, pelo menu
+  da VM, o dono converteu a aba de um xlsx (ver "O menu de contexto do
+  Windows 11").
 - **Lacunas conhecidas:** a grade fala pelo anunciador, sem a navegação de
   tabela do leitor de tela; o tema Fluent não segue o alto contraste (acima);
   e o Ctrl+C recusa mais de 1 milhão de células, uma trava provisória até o
