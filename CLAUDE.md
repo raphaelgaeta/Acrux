@@ -213,6 +213,8 @@ Pelo GitHub Actions (`.github/workflows/release.yml`, desenho aprovado em
    da arte. O app no arm64 fica de fora: não foi
    testado, e o nativo arm64 do Polars pede glibc 2.39, o que deixa de fora
    a maioria dos desktops ARM.
+   O job do Windows espera o dono aprovar o Environment `signing` e assina
+   os arquivos do Windows (ver "A assinatura do Windows", abaixo).
 3. Ele cria um release **rascunho**, com o `SHA256SUMS` e as notas (texto
    fixo de instalação + as geradas pelo GitHub). O dono confere e publica.
 4. Publicado o release, o dono roda o **Rebuild** do pacote `acrux` no Copr
@@ -363,7 +365,8 @@ não compila o Core em AOT (o terminal C# gera código em tempo de execução).
   Microsoft diga que basta. Passou depois do `Import-Certificate` no
   `LocalMachine\TrustedPeople`, num PowerShell de admin, e o script imprime
   esse comando. Para o público, o pacote sparse precisa de um certificado
-  em que todo Windows confia (ver "Sem assinatura", em Release); a Store
+  em que todo Windows confia (ver "A assinatura do Windows", em Release; o
+  `ssign` não assina MSIX, então o pacote sai do `signtool` na VM); a Store
   re-assina só o MSIX completo, e o pacote sparse não vai para ela;
 - **a DLL roda num `DllHost.exe /Processid:{CLSID}` próprio**, na sessão do
   usuário e fora do `explorer.exe`: um travamento dela não derruba o
@@ -577,21 +580,74 @@ Em PR, o mesmo workflow só compila e testa, sem release. A versão vem da tag
 (`-p:Version=0.1.0`); fora de release vale `0.0.0-dev`
 (`Directory.Build.props`), e na CI de PR, `0.0.0-ci.N`. O `acrux version`
 mostra a versão e o commit (`0.1.0 (b0bdb9a)`); num deploy local, o arquivo
-`COMMIT` tem prioridade. **Sem assinatura:** o Windows mostra o aviso do
-SmartScreen. Os caminhos, conferidos em 2026-11-12:
-- **SignPath Foundation (grátis): recusada em 2026-11-12.** O programa pede um
-  projeto já conhecido (estrelas, contribuidores, artigos, discussões fora do
-  GitHub); dá para pedir de novo quando houver esses sinais. Os termos deles
-  também pedem licença aprovada pela OSI em todos os componentes, e o ícone
-  está sob a CC BY-ND 4.0, que não é uma licença da OSI;
-- **Azure Artifact Signing:** pessoa física só nos EUA e no Canadá (Microsoft
-  Learn), então não serve;
-- **Microsoft Store com MSIX:** a conta individual é grátis, e a Microsoft
-  re-assina o pacote: quem instala pela Store não vê o aviso. Os downloads do
-  GitHub continuariam sem assinatura;
-- **certificado OV:** US$ 150–300 por ano, leva o nome civil do dono em cada
-  arquivo e ainda mostra o aviso até ganhar reputação (desde 2024, o EV
-  também).
+`COMMIT` tem prioridade.
+
+**A assinatura do Windows** (desenho aprovado em 2026-12-15;
+`installer/windows-signing.ps1`). Os arquivos do Windows de um release saem
+assinados com o certificado Open Source Code Signing da Certum, na nuvem
+(SimplySign): a chave privada nunca sai da Certum, que assina o resumo de
+cada arquivo.
+- **o certificado:** "Open Source Developer Raphael Henrique Gaeta Moreno"
+  (o nome civil vai em cada arquivo assinado), RSA 3072, de 2026-12-15 a
+  2027-12-15, com o thumbprint no `SIGNING_CERT` do workflow. Renovado, o
+  thumbprint muda: troque ali. O carimbo de tempo da Certum mantém as
+  assinaturas válidas depois do vencimento. A Certum limita a 5.000
+  assinaturas por mês, e um release faz umas 9;
+- **o que é assinado:** os nossos binários de cada publish, antes dos zips e
+  do setup (`$OwnFiles`: `Acrux.exe`, `Acrux.dll` e `Acrux.Core.dll` do app,
+  `acrux.exe`, `Acrux.Cli.dll` e `Acrux.Core.dll` do CLI, e o single-file);
+  e o setup, o desinstalador e as cópias temporárias que o setup faz de si
+  mesmo, pelo `SignTool` do Inno (`/DSign`). Assinar o `setup.exe` depois
+  deixaria essas cópias sem assinatura, e a documentação do Inno cita uma
+  regra do Defender que as bloqueia. DLLs de terceiros, não: seria atestar
+  código que não compilamos (as do .NET vêm assinadas pela Microsoft).
+  Mudou o que um publish põe na pasta? Mude o `$OwnFiles`;
+- **quando:** só numa tag `v*`, ou numa execução manual com `sign` marcado
+  (`gh workflow run release.yml --ref <branch> -f sign=true`, que não cria
+  release). Aí o job do Windows entra no Environment `signing`, que espera
+  a aprovação do dono ("Review deployments" na execução) e só então dá o
+  segredo. Um PR não tem Environment nem segredo e não assina nada. Depois
+  de instalar, a CI confere cada arquivo (válido, pelo nosso certificado,
+  com carimbo): o setup, os instalados, o desinstalador e o conteúdo dos
+  zips;
+- **quem assina:** o `ssign` (github.com/Le-Syl21/ssign, MIT, independente
+  da Certum), que monta o Authenticode e só fala com a Certum
+  (`cloudsign.webnotarius.pl`, entrando com o client OAuth público do
+  SimplySign Desktop) e com o carimbo (`time.certum.pl`). Compilado na CI
+  pelo `cargo install --locked` da versão fixa, e o job confere o hash dos
+  crates `ssign` e `ssign-core` contra os que foram lidos. **Ele recebe a
+  semente: versão nova só depois de ler a diferença**, com os hashes novos
+  no workflow. Não assina MSI nem MSIX;
+- **o login:** o e-mail e a semente do código de uso único (a URI
+  `otpauth://`: SHA-256, 6 dígitos, 30 s) ficam no 1Password, no item
+  `SimplySign` do cofre `Acrux CI` (a URI no campo de senha, que o login do
+  SimplySign não usa: `username` e `password`). O job os
+  lê com o `op` 2.43.0 (versão e hash fixos, assinatura da Agilebits
+  conferida) e uma conta de serviço que só lê esse cofre; o token dela é o
+  segredo `OP_SERVICE_ACCOUNT_TOKEN` do Environment. Os valores ficam no
+  ambiente de um passo só, mascarados no log. O `ssign` guarda a sessão
+  (~20 min) entre os passos, porque a Certum recusa o mesmo código duas
+  vezes. Vazou a semente? Peça outro QR à Certum e troque no 1Password.
+  Vazou o token? Revogue-o no 1Password;
+- **conferido em 2026-12-15:** o `signtool` na VM (o SimplySign Desktop com
+  o certificado importado, chamado pelo `vm-windows-ps`, na sessão 0) e o
+  `ssign` no laptop, num contêiner, assinaram a mesma cópia do `Acrux.exe`:
+  os dois `Valid`, com o mesmo hash Authenticode;
+- **a reserva, se o `ssign` quebrar:** com o SimplySign Desktop logado na
+  VM, `signtool sign /sha1 <thumbprint> /fd sha256 /tr
+  http://time.certum.pl /td sha256 <arquivo>` funciona pelo
+  `vm-windows-ps`. Só alcança os arquivos prontos (o setup e os zips), não
+  o que vai dentro deles;
+- **o aviso não some logo:** o SmartScreen mostra o nome no lugar de "editor
+  desconhecido", mas avisa até o certificado ganhar reputação (a Microsoft
+  diz que um certificado OV não dá confiança imediata);
+- **por que a Certum** (os outros caminhos, conferidos em 2026-11-12): a
+  SignPath Foundation (grátis) recusou o projeto por ser pouco conhecido, e
+  os termos dela pedem licença da OSI em todos os componentes (o ícone é CC
+  BY-ND 4.0); o Azure Artifact Signing só aceita pessoa física nos EUA e no
+  Canadá; a Microsoft Store re-assina só o que vai por ela; um certificado
+  OV comercial custa US$ 150–300 por ano. O da Certum é para Open Source: o
+  vínculo com o projeto foi provado com o repositório.
 
 **Mudou o que o app transmite? Atualize a seção "Privacy" do README.** Winget
 fica para quando houver usuários. As Actions estão nas versões
@@ -1373,6 +1429,7 @@ o `Describe` lê a mensagem na cultura invariante.
 | `src/Acrux.Avalonia/Grid/Palette.cs` | As cores da grade no claro e no escuro (a marca onde se lê) e, no alto contraste, as do sistema |
 | `installer/acrux.iss` | O instalador do Windows (Inno Setup), por usuário, com o "Abrir com" |
 | `installer/cli_files.py` | As entradas do `[Files]` que põem o CLI em `{app}\cli`, apontando para os arquivos do app quando são iguais |
+| `installer/windows-signing.ps1` | A assinatura dos arquivos do Windows num release: o `op` e o `ssign` fixos, a semente lida do 1Password, os nossos binários, o `SignTool` do Inno e a conferência |
 | `installer/linux/install.sh` | A instalação por usuário no Linux, com o `uninstall.sh`, o `.desktop` e o tipo parquet (`acrux-parquet.xml`) |
 | `installer/rpm/acrux.spec` | O RPM do Copr: reempacota o release em `acrux` (CLI) e `acrux-desktop` (app); o `.copr/Makefile` baixa o release e monta o pacote fonte |
 | `installer/deb/build-deb.sh` | Os `.deb` do Debian e do Ubuntu, dos mesmos arquivos do release; o `test-deb.sh` os instala e testa num contêiner |

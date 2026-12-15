@@ -4,6 +4,7 @@
 ;   /DPublishDir=<a self-contained, NOT single-file, publish of src/Acrux.Avalonia>
 ;   /DCliDir=<the same for src/Acrux.Cli, with Acrux.Cli.exe renamed acrux.exe>
 ;   /DCliFiles=<the [Files] entries installer/cli_files.py writes from the two>
+; and, on a release, /DSign with the sign tool (see SignTool below).
 ; A folder install starts faster than the single-file exe and leaves nothing
 ; extracted under %TEMP%\.net.
 ;
@@ -51,6 +52,12 @@ OutputBaseFilename=Acrux-{#Label}-setup
 ChangesAssociations=yes
 ; and new terminals see the PATH the command line option changes
 ChangesEnvironment=yes
+#ifdef Sign
+; a release (/DSign, with /Sssign=<command> from installer/windows-signing.ps1)
+; signs setup, the uninstaller and setup's temporary self-copies as it compiles:
+; signing setup.exe afterwards would leave those copies unsigned
+SignTool=ssign
+#endif
 
 [Tasks]
 Name: desktopicon; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked

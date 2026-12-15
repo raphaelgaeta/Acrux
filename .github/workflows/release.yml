@@ -1,8 +1,10 @@
 # Builds the desktop app (Windows installer and zip, Linux package) and the
 # Linux command line. On a
 # pull request it only checks that they build (and that the smoke test
-# passes); on a "v*" tag it also creates a DRAFT release with the files and
-# their SHA-256 sums — the maintainer reviews it and clicks Publish.
+# passes); on a "v*" tag it also signs the Windows files (after the
+# maintainer approves the "signing" environment) and creates a DRAFT release
+# with the files and their SHA-256 sums — the maintainer reviews it and clicks
+# Publish.
 name: Release
 
 on:
@@ -10,6 +12,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      sign:
+        description: "Sign the Windows files (waits for approval in the signing environment); no release"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -141,11 +148,39 @@ jobs:
   windows:
     needs: version
     runs-on: windows-latest
+    # Signing (installer/windows-signing.ps1) only on a "v*" tag or a manual
+    # run with "sign": then the job runs in the "signing" environment, which
+    # waits for the maintainer's approval and holds the 1Password token. A
+    # pull request gets no environment and no secret, and signs nothing.
+    environment: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.sign) && 'signing' || '' }}
+    env:
+      SIGN: ${{ (startsWith(github.ref, 'refs/tags/v') || inputs.sign) && 'true' || 'false' }}
+      # the certificate (Certum, valid until 2027-12-15): a renewed one has
+      # another thumbprint
+      SIGNING_CERT: 8BF5CEDBE4D89FFC1FABA345BCB807D3F60A866A
+      OP_EMAIL_REF: "op://Acrux CI/SimplySign/username"
+      # the otpauth:// URI, in the password field: logging in to SimplySign
+      # takes no password
+      OP_SEED_REF: "op://Acrux CI/SimplySign/password"
+      OP_CLI_URL: https://cache.agilebits.com/dist/1P/op2/pkg/v2.43.0/op_windows_amd64_v2.43.0.zip
+      OP_CLI_SHA256: f78e23d281b818f10420cc8380a0e8991f51e746f8e06e1f992ef9b296abc12b
+      # ssign gets the seed: these are the crates that were read. A new
+      # version is read again (the diff) before its hashes go here.
+      SSIGN_VERSION: "0.1.12"
+      SSIGN_CRATE_SHA256: e907e2693da7693115c468a778bfeacc287eb21627f19fe94305fc7f4d469477
+      SSIGN_CORE_CRATE: ssign-core-0.1.8
+      SSIGN_CORE_CRATE_SHA256: 4bf469333bc1cb6d06b63b63f75845918cafac1a879efbcd8cb44130246bc1f1
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
+      - name: "Signing: the 1Password CLI and ssign, pinned"
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          . installer/windows-signing.ps1
+          Install-SigningTools
       # first, because the single file has no .deps.json to read the
       # third-party notices from: the zip takes them from this folder
       - name: "Publish the desktop app as a folder (the installer's), with the third-party notices"
@@ -158,7 +193,7 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       # its own folder lets the command be acrux.exe: next to the app's
       # Acrux.exe it would collide, since Windows ignores case
-      - name: "Command line: a folder publish, acrux.exe, and its zip"
+      - name: "Command line: a folder publish, acrux.exe"
         shell: pwsh
         run: |
           dotnet publish src/Acrux.Cli/Acrux.Cli.csproj -c Release -r win-x64 `
@@ -171,9 +206,6 @@ jobs:
           Copy-Item LICENSE out-cli/
           & ./out-cli/acrux.exe version
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          New-Item -ItemType Directory -Force pkg-cli/acrux-cli | Out-Null
-          Copy-Item -Recurse out-cli/* pkg-cli/acrux-cli/
-          Compress-Archive -Path pkg-cli/acrux-cli -DestinationPath acrux-cli-${{ needs.version.outputs.label }}-win-x64.zip
       # .NET on Windows ignores TZ and LANG, so the runner's own zone and
       # regional format stand in for the ones the expected output was written
       # in (the runner is disposable); both hold for the installer's run below
@@ -199,13 +231,38 @@ jobs:
           dotnet publish src/Acrux.Avalonia/Acrux.Avalonia.csproj -c Release -r win-x64 `
             --self-contained true -p:PublishSingleFile=true `
             -p:Version=${{ needs.version.outputs.version }} -o out
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      # before anything is packed: the zips and the installer take the signed
+      # files, and the tests below run them
+      - name: "Signing: our binaries in the three publishes"
+        if: env.SIGN == 'true'
+        shell: pwsh
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+        run: |
+          . installer/windows-signing.ps1
+          Enter-SigningSession
+          $files = Get-OwnFiles
+          Invoke-Ssign $files
+          Assert-Signed $files
+      - name: "The zips: the single-file app, and the command line"
+        shell: pwsh
+        run: |
           New-Item -ItemType Directory -Force pkg | Out-Null
           Copy-Item out/Acrux.exe, LICENSE pkg/
           Copy-Item assets/brand/NOTICE.md pkg/NOTICE-logo.md
           Copy-Item out-setup/THIRD-PARTY-NOTICES.txt, out-setup/THIRD-PARTY-NOTICES-polars.html pkg/
           Compress-Archive -Path pkg/* -DestinationPath Acrux-${{ needs.version.outputs.label }}-win-x64.zip
+          New-Item -ItemType Directory -Force pkg-cli/acrux-cli | Out-Null
+          Copy-Item -Recurse out-cli/* pkg-cli/acrux-cli/
+          Compress-Archive -Path pkg-cli/acrux-cli -DestinationPath acrux-cli-${{ needs.version.outputs.label }}-win-x64.zip
+      # When signing, Inno Setup signs setup, the uninstaller and the
+      # temporary copies setup makes of itself as it compiles: a setup.exe
+      # signed afterwards would run those copies unsigned
       - name: "Installer (Inno Setup: the folder publish, plus the VC++ runtime if missing)"
         shell: pwsh
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
         run: |
           choco install innosetup --version 6.7.1 -y --no-progress --allow-downgrade | Out-Null
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -213,12 +270,22 @@ jobs:
           python installer/cli_files.py out-setup out-cli $clifiles
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $version = '${{ needs.version.outputs.version }}'
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp `
-            "/DAppVersion=$version" "/DNumericVersion=$(($version -split '-')[0])" `
-            "/DLabel=${{ needs.version.outputs.label }}" "/DPublishDir=$PWD\out-setup" `
-            "/DCliDir=$PWD\out-cli" "/DCliFiles=$clifiles" `
-            "/O$PWD" installer\acrux.iss
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $sign = @()
+          if ($env:SIGN -eq 'true') {
+            . installer/windows-signing.ps1
+            Enter-SigningSession
+            $sign = '/DSign', "/S$(Get-InnoSignTool)"
+          }
+          try {
+            & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp `
+              "/DAppVersion=$version" "/DNumericVersion=$(($version -split '-')[0])" `
+              "/DLabel=${{ needs.version.outputs.label }}" "/DPublishDir=$PWD\out-setup" `
+              "/DCliDir=$PWD\out-cli" "/DCliFiles=$clifiles" @sign `
+              "/O$PWD" installer\acrux.iss
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          } finally {
+            if ($env:SIGN -eq 'true') { Remove-SigningSession }
+          }
       # the setup on the runner, which is disposable: installed with the
       # command line option, acrux found through the user's PATH, the smoke
       # test through it, then uninstalled with nothing left behind
@@ -240,6 +307,25 @@ jobs:
       - name: "Installer: the smoke test through the installed acrux"
         shell: bash
         run: bash tests/smoke/run.sh "$(cygpath -u "$LOCALAPPDATA")/Programs/Acrux/cli/acrux.exe"
+      # what a user gets, as Windows sees it: every file of ours valid, by our
+      # certificate, with Certum's timestamp
+      - name: "Signing: setup, the installed files and the zips"
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          . installer/windows-signing.ps1
+          $app = "$env:LOCALAPPDATA\Programs\Acrux"
+          $zips = Join-Path $env:RUNNER_TEMP 'zips'
+          # by full name: Windows ignores case, and Acrux-*.zip is also acrux-cli-*.zip
+          Expand-Archive Acrux-${{ needs.version.outputs.label }}-win-x64.zip "$zips\app"
+          Expand-Archive acrux-cli-${{ needs.version.outputs.label }}-win-x64.zip "$zips\cli"
+          Assert-Signed @(
+            (Get-Item Acrux-*-setup.exe).FullName
+            "$app\Acrux.exe", "$app\Acrux.dll", "$app\Acrux.Core.dll", "$app\unins000.exe"
+            "$app\cli\acrux.exe", "$app\cli\Acrux.Cli.dll", "$app\cli\Acrux.Core.dll"
+            "$zips\app\Acrux.exe"
+            "$zips\cli\acrux-cli\acrux.exe", "$zips\cli\acrux-cli\Acrux.Cli.dll", "$zips\cli\acrux-cli\Acrux.Core.dll"
+          )
       - name: "Installer: uninstall, and nothing left"
         shell: pwsh
         run: |
@@ -290,8 +376,11 @@ jobs:
           which most PCs already have; without it, opening a file fails with "Dll
           was not found".
 
-          Neither file is code-signed, so Windows SmartScreen warns about an
-          unknown publisher: **More info → Run anyway**.
+          Both, and the programs inside them, are code-signed by "Open Source
+          Developer Raphael Henrique Gaeta Moreno" (a Certum certificate).
+          Windows SmartScreen may still warn until the certificate builds a
+          reputation: the publisher shown is that name; **More info → Run
+          anyway**.
 
           **Command line, Windows** — in the setup, check "Install the acrux
           command and add it to PATH" (it comes unchecked), then open a new
