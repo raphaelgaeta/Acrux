@@ -82,9 +82,11 @@ build needs glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 and
 later), so it doesn't run on Debian 12, Raspberry Pi OS Bookworm or Ubuntu
 22.04 yet. Both requirements come from the Polars engine's native library.
 
-The files aren't code-signed, so on first run Windows SmartScreen warns about
-an unknown publisher: **More info → Run anyway**. Each release lists the
-SHA-256 of its files in `SHA256SUMS`.
+From the release after v0.3.3 on, the Windows files are code-signed by
+"Open Source Developer Raphael Henrique Gaeta Moreno" (a Certum certificate).
+Until the certificate builds a reputation, Windows SmartScreen may still warn
+on first run, showing that name as the publisher: **More info → Run anyway**.
+Each release lists the SHA-256 of its files in `SHA256SUMS`.
 
 ## Why this exists
 
