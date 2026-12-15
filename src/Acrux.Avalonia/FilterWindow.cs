@@ -326,7 +326,8 @@ internal sealed class FilterWindow : Window
                     throw new ExportRefusedException($"A CSV can't hold {string.Join(", ", cannot)}; Parquet keeps them.");
                 var convention = CsvConvention.ForThisMachine();
                 var csv = await CsvExport.WriteInSlicesAsync(session.ParquetPath, FilterEngine.BuildPredicate(session.Filters),
-                    written, convention, CsvExport.LocalZone(), new Progress<string>(message => _status.Text = message), exporting.Token);
+                    written, convention, CsvExport.LocalZone(), new Progress<string>(message => _status.Text = message),
+                    cancellationToken: exporting.Token);
                 // what came out, for whoever reads it with something other than Excel or Acrux
                 done = string.Create(CultureInfo.InvariantCulture, $"Exported {csv.Rows:N0} rows to {Path.GetFileName(path)}: ")
                     + $"separated by '{convention.Separator}' with decimal {(convention.DecimalComma ? "comma" : "point")}"

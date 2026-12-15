@@ -12,6 +12,8 @@ internal enum AppMode
     Grid,
     /// <summary>The filter window alone (--filter): the grid only on "Open in Acrux".</summary>
     Filter,
+    /// <summary>The conversion window (--convert csv|parquet): the Explorer's "Convert to...".</summary>
+    Convert,
 }
 
 internal sealed class App : Application
@@ -20,6 +22,9 @@ internal sealed class App : Application
     public static string? FileToOpen { get; set; }
 
     public static AppMode Mode { get; set; }
+
+    /// <summary>The format --convert writes: "csv" or "parquet".</summary>
+    public static string ConvertTo { get; set; } = "";
 
     public override void Initialize()
     {
@@ -33,9 +38,12 @@ internal sealed class App : Application
     {
         HighContrast.Start(this);   // before the window: its first frame already in the system's colors
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = Mode == AppMode.Filter && FileToOpen is { } file
-                ? new FilterWindow(file)
-                : new MainWindow(FileToOpen);
+            desktop.MainWindow = (Mode, FileToOpen) switch
+            {
+                (AppMode.Filter, { } file) => new FilterWindow(file),
+                (AppMode.Convert, { } file) => new ConvertWindow(file, ConvertTo),
+                _ => new MainWindow(FileToOpen),
+            };
         base.OnFrameworkInitializationCompleted();
     }
 }

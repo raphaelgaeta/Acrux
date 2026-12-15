@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Reflection;
 using System.Text.Json;
 using Polars.CSharp;
 
@@ -50,7 +49,7 @@ public static class ParquetExport
             [.. filters.Select(f => new JobFilter(f.Key, [.. f.Value.Values], f.Value.IncludeBlanks, f.Value.Exclude))])),
             cancellationToken);
 
-        var start = ThisProgram();
+        var start = Conversion.ThisProgram();
         start.ArgumentList.Add(WorkerFlag);
         start.ArgumentList.Add(job);
         start.Environment["POLARS_MAX_THREADS"] = Threads;
@@ -95,22 +94,5 @@ public static class ParquetExport
             Console.Error.WriteLine(Environment.GetEnvironmentVariable("ACRUX_DEBUG") == "1" ? ex.ToString() : PolarsErrors.Brief(ex));
             return 1;
         }
-    }
-
-    // This program again: its own executable, or the dotnet host and its DLL
-    // (`dotnet Acrux.Cli.dll`)
-    private static ProcessStartInfo ThisProgram()
-    {
-        var executable = Environment.ProcessPath ?? throw new InvalidOperationException("This program's path is unknown.");
-        var start = new ProcessStartInfo(executable)
-        {
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            RedirectStandardError = true,
-        };
-        if (Path.GetFileNameWithoutExtension(executable).Equals("dotnet", StringComparison.OrdinalIgnoreCase)
-            && Assembly.GetEntryAssembly()?.Location is { Length: > 0 } dll)
-            start.ArgumentList.Add(dll);
-        return start;
     }
 }

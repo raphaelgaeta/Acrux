@@ -46,106 +46,22 @@ internal sealed unsafe partial class SubCommandList(IExplorerCommand[] commands)
     }
 }
 
-[GeneratedComClass]
-internal sealed partial class ConvertCommand(string title, string target) : IExplorerCommand
-{
-    public int GetTitle(IShellItemArray? psiItemArray, out nint ppszName)
-    {
-        ppszName = Marshal.StringToCoTaskMemUni(title);
-        return HResult.S_OK;
-    }
-
-    public int GetIcon(IShellItemArray? psiItemArray, out nint ppszIcon)
-    {
-        ppszIcon = 0;
-        return HResult.E_NOTIMPL;
-    }
-
-    public int GetToolTip(IShellItemArray? psiItemArray, out nint ppszInfotip)
-    {
-        ppszInfotip = 0;
-        return HResult.E_NOTIMPL;
-    }
-
-    public int GetCanonicalName(out Guid pguidCommandName)
-    {
-        pguidCommandName = Guid.Empty;
-        return HResult.S_OK;
-    }
-
-    // Hidden where it could only refuse, judged by the name alone (opening the
-    // file here would slow every right-click): a file already in the target's
-    // format, which would also be its own output
-    public int GetState(IShellItemArray? psiItemArray, int fOkToBeSlow, out uint pCmdState)
-    {
-        string? path = AcruxCommand.FirstFileSystemPath(psiItemArray);
-        pCmdState = path is not null && Path.GetExtension(path).Equals("." + target, StringComparison.OrdinalIgnoreCase)
-            ? Ecs.Hidden
-            : Ecs.Enabled;
-        return HResult.S_OK;
-    }
-
-    // Starts the CLI and returns at once: the conversion runs in its own
-    // process and console window, not in the Explorer's
-    public int Invoke(IShellItemArray? psiItemArray, nint pbc)
-    {
-        // No exception may cross into native code: everything stays in the try
-        try
-        {
-            string? path = AcruxCommand.FirstFileSystemPath(psiItemArray);
-            if (path is null || ThisDll.Folder is null)
-                return HResult.S_OK;
-
-            // Same folder and name, the target's extension; never over a file
-            // that is already there (convert would replace it)
-            string output = Path.ChangeExtension(path, target);
-            if (File.Exists(output))
-            {
-                Message.Show($"{Path.GetFileName(output)} already exists.");
-                return HResult.S_OK;
-            }
-
-            // The CLI where the setup puts it, {app}\cli, next to this DLL.
-            // One Add per argument: ArgumentList quotes each one whole.
-            var psi = new ProcessStartInfo(Path.Combine(ThisDll.Folder, "cli", "acrux.exe")) { UseShellExecute = false };
-            psi.ArgumentList.Add("convert");
-            psi.ArgumentList.Add(path);
-            psi.ArgumentList.Add("--to");
-            psi.ArgumentList.Add(target);
-            psi.ArgumentList.Add("--output");
-            psi.ArgumentList.Add(output);
-            using var _ = Process.Start(psi);
-            return HResult.S_OK;
-        }
-        catch (Exception ex)
-        {
-            return ex.HResult;
-        }
-    }
-
-    public int GetFlags(out uint pFlags)
-    {
-        pFlags = Ecf.Default;
-        return HResult.S_OK;
-    }
-
-    // Windows has no submenu inside a submenu
-    public int EnumSubCommands(out nint ppEnum)
-    {
-        ppEnum = 0;
-        return HResult.E_NOTIMPL;
-    }
-}
-
 /// <summary>
 /// The file in the window app, which sits next to this DLL as in the setup's
 /// folder ({app}\Acrux.exe) and takes the file as its argument, like a double
-/// click: "Open in Acrux" (the grid), or with <paramref name="option"/>
-/// "--filter", "Filter..." (the filter window alone). The app is a window
-/// program: no console.
+/// click: "Open in Acrux" (the grid); with <paramref name="options"/>
+/// "--filter", "Filter..." (the filter window alone); with "--convert csv",
+/// "Convert to CSV..." (the conversion window, which writes next to the file).
+/// The app is a window program: no console, and the CLI, an option of the
+/// setup, isn't needed.
 /// </summary>
+/// <param name="sameFormat">
+/// The extension the item hides on: a file already in the format it converts
+/// to, which could only refuse. Judged by the name alone: opening the file here
+/// would slow every right-click.
+/// </param>
 [GeneratedComClass]
-internal sealed partial class OpenCommand(string title, string? option = null) : IExplorerCommand
+internal sealed partial class OpenCommand(string title, string[] options, string? sameFormat = null) : IExplorerCommand
 {
     public int GetTitle(IShellItemArray? psiItemArray, out nint ppszName)
     {
@@ -174,7 +90,10 @@ internal sealed partial class OpenCommand(string title, string? option = null) :
     // Every type the menu shows on, the app opens
     public int GetState(IShellItemArray? psiItemArray, int fOkToBeSlow, out uint pCmdState)
     {
-        pCmdState = Ecs.Enabled;
+        string? path = sameFormat is null ? null : AcruxCommand.SelectedPath(psiItemArray);
+        pCmdState = path is not null && Path.GetExtension(path).Equals("." + sameFormat, StringComparison.OrdinalIgnoreCase)
+            ? Ecs.Hidden
+            : Ecs.Enabled;
         return HResult.S_OK;
     }
 
@@ -183,7 +102,7 @@ internal sealed partial class OpenCommand(string title, string? option = null) :
         // No exception may cross into native code: everything stays in the try
         try
         {
-            string? path = AcruxCommand.FirstFileSystemPath(psiItemArray);
+            string? path = AcruxCommand.SelectedPath(psiItemArray);
             if (path is null || ThisDll.Folder is null)
                 return HResult.S_OK;
 
@@ -194,8 +113,9 @@ internal sealed partial class OpenCommand(string title, string? option = null) :
                 return HResult.S_OK;
             }
 
+            // ArgumentList, not an Arguments string: it quotes spaces and quotes right
             var psi = new ProcessStartInfo(app) { UseShellExecute = false };
-            if (option is not null)
+            foreach (var option in options)
                 psi.ArgumentList.Add(option);
             psi.ArgumentList.Add(path);
             using var _ = Process.Start(psi);

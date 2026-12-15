@@ -6,16 +6,19 @@
   package, and registers it for the current user. Runs on Windows (Native
   AOT doesn't compile across systems), from this folder, in the user's own
   session: over WinRM, Add-AppxPackage fails ("Failed to initialize PLM").
+  For trying a change to the DLL without a CI run: the setup registers the
+  same package, with its own folder, and the last one registered wins (the
+  setup, run again, takes the menu back).
 
   Needs:
     - the .NET 10 SDK;
     - Visual Studio Build Tools with "Desktop development with C++": Native
       AOT links with MSVC, and the same workload brings the Windows SDK, with
       makeappx.exe and signtool.exe;
-    - on the first run, the dev certificate trusted by the MACHINE (admin):
-      in CurrentUser\TrustedPeople alone, Add-AppxPackage fails with
-      0x800B0109 (measured on the Windows 11 VM, 2026-12-06). The script
-      prints the command.
+    - SimplySign Desktop, logged in: the package is signed with the release
+      certificate, whose Subject is the manifest's Publisher. Windows trusts
+      it as is; a self-signed one had to be imported into the MACHINE's
+      TrustedPeople, as admin (0x800B0109 otherwise, 2026-12-06).
 #>
 param(
     # The external location: where the DLL really is. The package points at it.
@@ -25,7 +28,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $root        = $PSScriptRoot
 $out         = Join-Path $root 'bin\package'        # bin\ is out of git
-$publisher   = 'CN=AcruxDev'                        # the manifest's Publisher
+# the release workflow's SIGNING_CERT: Certum's, valid until 2027-12-15
+$thumbprint  = '8BF5CEDBE4D89FFC1FABA345BCB807D3F60A866A'
 $packageName = 'Acrux.ContextMenu'                  # the manifest's Identity Name
 $msix        = Join-Path $out 'Acrux.ContextMenu.msix'
 
@@ -87,40 +91,16 @@ Get-ChildItem $InstallDir -Recurse -Filter *.pdb | Remove-Item
 # repository, not just this folder
 Copy-Item (Join-Path $root '..\Acrux.Avalonia\Assets\acrux.ico') $InstallDir
 
-# A blank logo: the manifest's Logo must point at a real image
-$logo = Join-Path $InstallDir 'Assets\logo.png'
-if (-not (Test-Path $logo)) {
-    Add-Type -AssemblyName System.Drawing
-    $bmp = [System.Drawing.Bitmap]::new(44, 44)
-    $bmp.Save($logo, [System.Drawing.Imaging.ImageFormat]::Png)
-    $bmp.Dispose()
-}
+# The manifest's logo: the 256 px frame of acrux.ico, as the setup installs it
+Copy-Item (Join-Path $root 'Assets\logo.png') (Join-Path $InstallDir 'Assets')
 
-# --- 4. Self-signed certificate (first run only) ---------------------------
-# The private key in CurrentUser\My, to sign; the public part exported to a
-# .cer, for the machine to trust.
-$cer  = Join-Path $out 'AcruxDev.cer'
-$cert = Get-ChildItem Cert:\CurrentUser\My | Where-Object Subject -eq $publisher | Select-Object -First 1
-if (-not $cert) {
-    $cert = New-SelfSignedCertificate -Type Custom -Subject $publisher `
-        -KeyUsage DigitalSignature -FriendlyName 'Acrux dev' `
-        -CertStoreLocation Cert:\CurrentUser\My `
-        -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+# --- 4. Build and sign the identity package (an .msix with the manifest only)
+# SimplySign Desktop puts the certificate in CurrentUser\My while logged in
+if (-not (Get-ChildItem Cert:\CurrentUser\My | Where-Object Thumbprint -eq $thumbprint)) {
+    throw "The signing certificate ($thumbprint) isn't in CurrentUser\My: log in to SimplySign Desktop."
 }
-New-Item -ItemType Directory -Force $out | Out-Null
-Export-Certificate -Cert $cert -FilePath $cer | Out-Null
-
-$trusted = Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Thumbprint -eq $cert.Thumbprint
-if (-not $trusted) {
-    Write-Host 'The dev certificate is not trusted by this machine yet. In an ADMIN PowerShell, run:' -ForegroundColor Yellow
-    Write-Host "  Import-Certificate -FilePath '$cer' -CertStoreLocation Cert:\LocalMachine\TrustedPeople"
-    Write-Host 'then run this script again.'
-    exit 1
-}
-
-# --- 5. Build and sign the identity package (an .msix with the manifest only)
 $pkgDir = Join-Path $out 'layout'
-New-Item -ItemType Directory -Force $pkgDir | Out-Null
+New-Item -ItemType Directory -Force $out, $pkgDir | Out-Null
 Copy-Item (Join-Path $root 'AppxManifest.xml') $pkgDir -Force
 
 # /nv: no check of the paths the manifest names (the DLL, the logo and the
@@ -128,11 +108,12 @@ Copy-Item (Join-Path $root 'AppxManifest.xml') $pkgDir -Force
 & $makeappx pack /o /d $pkgDir /nv /p $msix
 if ($LASTEXITCODE -ne 0) { throw 'makeappx failed.' }
 
-# /sha1: the certificate straight from the store, by thumbprint (no .pfx, no password)
-& $signtool sign /fd SHA256 /sha1 $cert.Thumbprint $msix
+# /sha1: the certificate straight from the store, by thumbprint (no .pfx, no
+# password); Certum's timestamp, as on a release
+& $signtool sign /fd SHA256 /sha1 $thumbprint /tr http://time.certum.pl /td SHA256 $msix
 if ($LASTEXITCODE -ne 0) { throw 'signtool failed.' }
 
-# --- 6. Register, tying the package to the external location ---------------
+# --- 5. Register, tying the package to the external location ---------------
 Add-AppxPackage -Path $msix -ExternalLocation $InstallDir
 
 Write-Host 'Registered. Right-click a file or folder to try it.' -ForegroundColor Green

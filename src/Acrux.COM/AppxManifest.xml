@@ -2,7 +2,8 @@
 <!--
   The manifest of a package with external location (sparse package): the
   .msix holds only this file. The DLL and the logo stay in the folder given to
-  Add-AppxPackage -ExternalLocation (build-and-register.ps1).
+  Add-AppxPackage -ExternalLocation: the setup's {app} (installer/acrux.iss),
+  or build-and-register.ps1's.
 -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
@@ -14,8 +15,13 @@
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap uap10 desktop4 desktop5 com rescap">
 
-  <!-- Publisher must equal the Subject of the certificate that signs the package -->
-  <Identity Name="Acrux.ContextMenu" Publisher="CN=AcruxDev" Version="1.0.0.0" ProcessorArchitecture="neutral" />
+  <!-- Publisher must equal the Subject of the certificate that signs the
+       package, as Windows writes it (S= for the state): the release
+       certificate's (installer/windows-signing.ps1). Renewed with another
+       subject, change it here, or Jsign and Windows refuse the package. -->
+  <Identity Name="Acrux.ContextMenu"
+            Publisher="CN=Open Source Developer Raphael Henrique Gaeta Moreno, O=Open Source Developer, L=Sao Paulo, S=Sao Paulo, C=BR"
+            Version="1.0.0.0" ProcessorArchitecture="neutral" />
 
   <Properties>
     <DisplayName>Acrux context menu</DisplayName>

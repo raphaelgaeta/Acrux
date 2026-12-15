@@ -13,6 +13,9 @@ internal static class Program
         // again, with no window (ParquetExport)
         if (args is [ParquetExport.WorkerFlag, var job])
             Environment.Exit(ParquetExport.Run(job));
+        // and the conversion window's conversion (Conversion.RunInWorkerAsync)
+        if (args is [Conversion.WorkerFlag, var conversion])
+            Environment.Exit(Conversion.Run(conversion));
 
         // leftovers from previous runs killed before their cleanup
         DataFrameProvider.CleanStaleTempFiles();
@@ -24,6 +27,14 @@ internal static class Program
         {
             App.Mode = AppMode.Filter;
             App.FileToOpen = file;
+        }
+        // --convert csv|parquet <file>: the conversion window (the Explorer's
+        // "Convert to..."), which writes next to the file
+        else if (args is ["--convert", var to, var source] && to is "csv" or "parquet")
+        {
+            App.Mode = AppMode.Convert;
+            App.ConvertTo = to;
+            App.FileToOpen = source;
         }
         else
             App.FileToOpen = args.FirstOrDefault();

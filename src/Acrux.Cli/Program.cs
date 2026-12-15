@@ -182,50 +182,25 @@ static async Task<int> ConvertInto(string file, string output, int tableIndex, s
     ExportTarget export;
     try { export = ExportTarget.Create(file, output, to); }
     catch (ExportRefusedException refused) { return Refuse(refused.Message); }
-    var (target, work) = (export.Path, export.WorkFolder);
 
     // Ctrl+C still ends the process (the native write can't be stopped), but takes the work folder with it
     ConsoleCancelEventHandler onCancel = (_, _) => export.Dispose();
     Console.CancelKeyPress += onCancel;
     try
     {
-        // The app's own route. An xlsx column that mixes text and numbers
-        // still fails in ReadExcel, here as in the app (the header and the
-        // types of an xlsx wait for their own design).
-        var (parquet, _) = await DataFrameProvider.EnsureParquetAsync(file, tableIndex: tableIndex, workDir: work);
-        // checked against the schema first: Polars' own error dumps the whole query plan
-        if (where.Count > 0 && await DataFrameProvider.GetColumnNamesAsync(parquet) is var columns
-            && where.Keys.FirstOrDefault(c => !columns.Contains(c)) is { } missing)
-            throw new ArgumentException(ColumnNotFound(missing, columns));
-        var written = Path.Combine(work, Path.GetFileName(target));
-        if (to == "parquet")
-        {
-            // without --where, the conversion's own parquet (a parquet input was refused)
-            if (where.Count > 0)
-                await ParquetExport.WriteAsync(parquet, where, written, work);
-            export.Commit(where.Count > 0 ? written : parquet);
-            return 0;
-        }
-
-        // the parquet is the input itself when it came as parquet: read, never moved
-        using (var plan = LazyFrame.ScanParquet(parquet))
-            if (CsvExport.UnwritableColumns(plan) is { Length: > 0 } cannot)
-                return Refuse($"a CSV can't hold {string.Join(", ", cannot)}; parquet keeps them");
-        var convention = CsvConvention.ForThisMachine();
-        var zone = CsvExport.LocalZone();
-        var filter = FilterEngine.BuildPredicate(where);
-        var csv = await CsvExport.WriteInSlicesAsync(parquet, filter, written, convention, zone);
-        export.Commit(written);
-
+        var converted = await Conversion.RunAsync(export, file, tableIndex, to, where);
         // what came out, for whoever reads it with something other than Excel or Acrux
-        Console.Error.WriteLine($"acrux: separated by '{convention.Separator}' with decimal "
-            + (convention.DecimalComma ? "comma" : "point") + $", the {convention.CultureName} regional format"
-            + (csv.ZonedColumns > 0 ? $"; zoned times in local time ({zone})" : ""));
-        const long ExcelRows = 1_048_575;   // 1,048,576 rows, the header included
-        if (csv.Rows > ExcelRows)
-            Console.Error.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"acrux: {csv.Rows:N0} rows: Excel opens only the first {ExcelRows:N0}"));
+        foreach (var line in Conversion.Describe(converted))
+            Console.Error.WriteLine($"acrux: {line}");
         return 0;
+    }
+    catch (MissingColumnException missing)
+    {
+        throw new ArgumentException(ColumnNotFound(missing.Column, missing.Columns));
+    }
+    catch (ExportRefusedException refused)
+    {
+        return Refuse(refused.Message);
     }
     finally
     {
