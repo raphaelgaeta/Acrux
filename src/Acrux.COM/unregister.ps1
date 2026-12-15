@@ -1,14 +1,12 @@
 #Requires -Version 5.1
-# Removes the menu item and the external location. The dev certificate stays;
-# -RemoveCertificate also takes it out of the user's stores (the copy in
-# LocalMachine\TrustedPeople needs an admin PowerShell, so it is printed).
+# Removes the menu item that build-and-register.ps1 registered, and its
+# external location. The package has the setup's name: this also removes the
+# setup's menu, which the setup, run again, adds back.
 param(
-    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Acrux.COM'),
-    [switch]$RemoveCertificate
+    [string]$InstallDir = (Join-Path $env:LOCALAPPDATA 'Acrux.COM')
 )
 
 $ErrorActionPreference = 'Stop'
-$publisher = 'CN=AcruxDev'
 
 Get-AppxPackage -Name 'Acrux.ContextMenu' | Remove-AppxPackage
 
@@ -21,16 +19,6 @@ Get-CimInstance Win32_Process -Filter "Name='dllhost.exe'" |
 
 if (Test-Path $InstallDir) {
     Remove-Item -LiteralPath $InstallDir -Recurse -Force
-}
-
-if ($RemoveCertificate) {
-    foreach ($store in 'Cert:\CurrentUser\My', 'Cert:\CurrentUser\TrustedPeople') {
-        Get-ChildItem $store | Where-Object Subject -eq $publisher | Remove-Item
-    }
-    if (Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq $publisher) {
-        Write-Host 'In an ADMIN PowerShell, to stop the machine trusting it:'
-        Write-Host "  Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object Subject -eq '$publisher' | Remove-Item"
-    }
 }
 
 exit 0

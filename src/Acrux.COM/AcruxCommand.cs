@@ -1,13 +1,12 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 
 namespace Acrux;
 
 /// <summary>
-/// The command itself; for now, the base example's "Open Terminal here".
-/// The Explorer calls GetState to decide whether to show it, GetTitle for its
-/// text and Invoke when it is clicked.
+/// The "Acrux" item, whose submenu (<see cref="EnumSubCommands"/>) holds the
+/// actions. The Explorer calls GetState to decide whether to show it and
+/// GetTitle for its text; an item with a submenu is never invoked.
 /// </summary>
 [GeneratedComClass]
 internal sealed partial class AcruxCommand : IExplorerCommand
@@ -49,40 +48,17 @@ internal sealed partial class AcruxCommand : IExplorerCommand
 
     // Called EVERY time the menu opens, so it must be quick. Hidden when the
     // selection has no real path on disk (Recycle Bin, "This PC", items of
-    // virtual libraries).
+    // virtual libraries), and when it holds more than one item: every action
+    // takes one file, and acting on the first alone would mislead (a batch
+    // waits for its own design; owner, 2026-12-15).
     public int GetState(IShellItemArray? psiItemArray, int fOkToBeSlow, out uint pCmdState)
-    {   
-        
-        pCmdState = FirstFileSystemPath(psiItemArray) is null ? Ecs.Hidden : Ecs.Enabled;
+    {
+        pCmdState = SelectedPath(psiItemArray) is null ? Ecs.Hidden : Ecs.Enabled;
         return HResult.S_OK;
     }
 
-    public int Invoke(IShellItemArray? psiItemArray, nint pbc)
-    {
-        // No exception may cross into native code: it goes back as an HRESULT
-        try
-        {
-            string? path = FirstFileSystemPath(psiItemArray);
-            if (path is null)
-                return HResult.S_OK;
-
-            // A file opens in its folder; a folder, in itself
-            string folder = Directory.Exists(path) ? path : Path.GetDirectoryName(path)!;
-
-            // ArgumentList, not an Arguments string: it quotes spaces and
-            // quotes right, where a hand-built command line breaks
-            var psi = new ProcessStartInfo("wt.exe") { UseShellExecute = false };
-            psi.ArgumentList.Add("-d");
-            psi.ArgumentList.Add(folder);
-            Process.Start(psi);
-
-            return HResult.S_OK;
-        }
-        catch (Exception ex)
-        {
-            return ex.HResult;
-        }
-    }
+    // Never called: the Explorer opens the submenu instead
+    public int Invoke(IShellItemArray? psiItemArray, nint pbc) => HResult.S_OK;
 
     public int GetFlags(out uint pFlags)
     {
@@ -94,19 +70,20 @@ internal sealed partial class AcruxCommand : IExplorerCommand
     public int EnumSubCommands(out nint ppEnum)
     {
         var list = new SubCommandList([
-            new OpenCommand("Open in Acrux"),
-            new OpenCommand("Filter...", "--filter"),
-            new ConvertCommand("Convert to Parquet...", "parquet"),
-            new ConvertCommand("Convert to CSV...", "csv"),
+            new OpenCommand("Open in Acrux", []),
+            new OpenCommand("Filter...", ["--filter"]),
+            new OpenCommand("Convert to Parquet...", ["--convert", "parquet"], sameFormat: "parquet"),
+            new OpenCommand("Convert to CSV...", ["--convert", "csv"], sameFormat: "csv"),
         ]);
         return Exports.QueryInterface(list, Iid.EnumExplorerCommand, out ppEnum);
     }
 
-    internal static string? FirstFileSystemPath(IShellItemArray? items)
+    /// <summary>The path of the one item selected; null for none, several, or one with no path on disk.</summary>
+    internal static string? SelectedPath(IShellItemArray? items)
     {
         if (items is null)
             return null;
-        if (items.GetCount(out uint count) < 0 || count == 0)
+        if (items.GetCount(out uint count) < 0 || count != 1)
             return null;
         if (items.GetItemAt(0, out IShellItem item) < 0)
             return null;

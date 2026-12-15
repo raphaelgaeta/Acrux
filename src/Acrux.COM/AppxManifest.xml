@@ -2,7 +2,8 @@
 <!--
   The manifest of a package with external location (sparse package): the
   .msix holds only this file. The DLL and the logo stay in the folder given to
-  Add-AppxPackage -ExternalLocation (build-and-register.ps1).
+  Add-AppxPackage -ExternalLocation: the setup's {app} (installer/acrux.iss),
+  or build-and-register.ps1's.
 -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
