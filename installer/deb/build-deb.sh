@@ -65,6 +65,9 @@ case $package in
  and high-contrast themes, and has a C# terminal for Polars queries."
         # loaded at run time, so nothing in the binaries says so
         depends="$depends, libfontconfig1, libx11-6, libxcursor1, libxext6, libxfixes3, libxi6, libxrandr2, libice6, libsm6"
+        # Nautilus reads the right-click menu only with it. Not Recommends:
+        # apt installs those, and would bring GNOME's libraries to a KDE desktop
+        suggests="python3-nautilus"
         ;;
     *) echo "build-deb.sh: unknown package $package" >&2; exit 2;;
 esac
@@ -98,6 +101,8 @@ if [[ $package == acrux-desktop ]]; then
     share=$root/$lib/share
     install -Dm 0644 "$share/acrux.svg" "$root/usr/share/icons/hicolor/scalable/apps/acrux.svg"
     install -Dm 0644 "$share/acrux-parquet.xml" "$root/usr/share/mime/packages/acrux-parquet.xml"
+    # "Acrux" in the right-click menu of Nautilus, Dolphin and Nemo
+    "$share/menus/install-menus.sh" /usr/bin/acrux-desktop "$root/usr/share"
     rm -r "$share" "$root/$lib/install.sh" "$root/$lib/uninstall.sh"
     # the same entry and file name as installer/linux/install.sh and the RPM,
     # so a per-user install in ~/.local takes its place instead of showing
@@ -137,6 +142,7 @@ Description: $summary
  .
  The amd64 build needs a CPU with AVX2 (Intel since 2013, AMD since 2015).
 EOF
+[[ -z ${suggests:-} ]] || sed -i "/^Depends:/a Suggests: $suggests" "$root/DEBIAN/control"
 
 mkdir -p "$outdir"
 # xz: a .deb compressed with zstd (Ubuntu's default) doesn't open on Debian 11

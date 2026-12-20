@@ -3,6 +3,7 @@
 # - the app in ~/.local/share/acrux;
 # - a menu entry and "Open with" for parquet, CSV, xlsx and SQLite;
 # - the parquet type, which most desktops don't know yet (IANA, 2024);
+# - "Acrux" in the right-click menu of Nautilus, Dolphin and Nemo (share/menus);
 # - parquet opens in Acrux on a double click, unless another app already does.
 #   CSV, xlsx and SQLite keep their app, with Acrux in the list, as on Windows.
 #   An app in ~/.local/share outranks the system's, so the apps that opened these
@@ -21,7 +22,8 @@ if [[ ! -x $here/Acrux ]]; then
 fi
 
 # the formats installer/acrux.iss registers; installer/rpm/acrux.spec and
-# installer/deb/build-deb.sh write the same list into their acrux.desktop
+# installer/deb/build-deb.sh write the same list into their acrux.desktop, and
+# the right-click menus (installer/linux/menus) carry it too
 types=(application/vnd.apache.parquet text/csv
     application/vnd.openxmlformats-officedocument.spreadsheetml.sheet application/vnd.sqlite3)
 declare -A before   # who opens each type now, before Acrux is in the list
@@ -56,6 +58,9 @@ Categories=Office;Viewer;
 MimeType=$(IFS=';'; echo "${types[*]}");
 DESKTOP
 
+# the right-click menus, starting this copy of the app
+"$app/share/menus/install-menus.sh" "$app/Acrux" "$data"
+
 # the desktop's caches; without them the type and the entry show up only after a re-login
 if command -v update-mime-database > /dev/null; then update-mime-database "$data/mime"; fi
 if command -v update-desktop-database > /dev/null; then update-desktop-database "$data/applications"; fi
@@ -77,5 +82,14 @@ echo "Open it from the menu, with \"Open with\" on a data file, or run: \"$app/A
 if [[ -n $owner && $owner != acrux.desktop ]]; then
     echo "Parquet files open in $owner. To open them in Acrux with a double click:"
     echo "  xdg-mime default acrux.desktop application/vnd.apache.parquet"
+fi
+echo "Right-click a data file for \"Acrux\": Open in Acrux, Filter... (Dolphin and Nemo show it now)."
+if command -v nautilus > /dev/null; then
+    if compgen -G '/usr/lib*/nautilus/extensions-*/libnautilus-python.so' > /dev/null \
+        || compgen -G '/usr/lib/*/nautilus/extensions-*/libnautilus-python.so' > /dev/null; then
+        echo "Nautilus reads it when it starts again: nautilus -q"
+    else
+        echo "Nautilus needs nautilus-python for it (Debian and Ubuntu: python3-nautilus), then: nautilus -q"
+    fi
 fi
 echo "To remove it: \"$app/uninstall.sh\""

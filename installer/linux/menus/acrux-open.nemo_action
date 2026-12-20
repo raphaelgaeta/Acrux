@@ -1,0 +1,12 @@
+# Acrux in Nemo's right-click menu (Cinnamon). Nemo has no per-action
+# submenu, so the names carry "Acrux". The types of acrux.desktop: change
+# one list, change all. Quote: a name with spaces stays one argument.
+[Nemo Action]
+Active=true
+Name=Open in Acrux
+Comment=Open the file in Acrux
+Exec="@ACRUX@" %F
+Icon-Name=acrux
+Selection=s
+Mimetypes=application/vnd.apache.parquet;text/csv;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.sqlite3;
+Quote=double

@@ -67,6 +67,9 @@ Requires:       libXi.so.6()(64bit)
 Requires:       libXrandr.so.2()(64bit)
 Requires:       libICE.so.6()(64bit)
 Requires:       libSM.so.6()(64bit)
+# Nautilus reads the right-click menu only with it; asked for only where
+# Nautilus is, so a KDE desktop doesn't get GNOME's libraries
+Recommends:     (nautilus-python if nautilus)
 
 %description    desktop
 The Acrux desktop app: a grid that opens a file of any width at once, with
@@ -125,6 +128,27 @@ Terminal=false
 Categories=Office;Viewer;
 MimeType=application/vnd.apache.parquet;text/csv;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;application/vnd.sqlite3;
 EOF
+# The desktop package's list: the menu entry, and "Acrux" in the right-click
+# menu of Nautilus, Dolphin and Nemo when the release has it (0.3.3 doesn't,
+# and Copr rebuilds the last published one; rpm refuses an empty list, hence
+# the entry here). The folders are owned too: the file managers may not be
+# installed.
+echo %{_datadir}/applications/acrux.desktop > desktop.list
+if [ -x acrux/share/menus/install-menus.sh ]; then
+    acrux/share/menus/install-menus.sh %{_bindir}/acrux-desktop %{buildroot}%{_datadir}
+    cat >> desktop.list <<'EOF'
+%dir %{_datadir}/nautilus-python
+%dir %{_datadir}/nautilus-python/extensions
+%{_datadir}/nautilus-python/extensions/acrux.py
+%dir %{_datadir}/kio
+%dir %{_datadir}/kio/servicemenus
+%{_datadir}/kio/servicemenus/acrux-menu.desktop
+%dir %{_datadir}/nemo
+%dir %{_datadir}/nemo/actions
+%{_datadir}/nemo/actions/acrux-open.nemo_action
+%{_datadir}/nemo/actions/acrux-filter.nemo_action
+EOF
+fi
 %endif
 
 
@@ -145,11 +169,10 @@ printf 'nome;valor\nA;1,5\nB;2,25\n' > check.csv
 %{_libdir}/acrux-cli/
 
 %ifarch x86_64
-%files desktop
+%files desktop -f desktop.list
 %license acrux/LICENSE acrux/NOTICE-logo.md acrux/THIRD-PARTY-NOTICES.txt acrux/THIRD-PARTY-NOTICES-polars.html
 %{_bindir}/acrux-desktop
 %{_libdir}/acrux/
-%{_datadir}/applications/acrux.desktop
 %{_datadir}/icons/hicolor/scalable/apps/acrux.svg
 %{_datadir}/mime/packages/acrux-parquet.xml
 %endif
