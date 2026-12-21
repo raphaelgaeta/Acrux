@@ -223,6 +223,16 @@ $ acrux rows tarde.csv --where x=8.1
 1
 [exit 0]
 
+$ acrux schema mistura.xlsx
+n  f64
+t  str
+[exit 0]
+
+$ acrux values mistura.xlsx t --contains b
+abc
+(1 value)
+[exit 0]
+
 $ acrux head tipos.parquet -n 3
 i8   | i16  | i32   | i64           | u8   | u32        | u64                 | f32   | f64   | bool  | texto           | largo | data       | ts                  | ts_tz                      | decimal | blob     | lista  | hora     | duracao   
 -----+------+-------+---------------+------+------------+---------------------+-------+-------+-------+-----------------+-------+------------+---------------------+----------------------------+---------+----------+--------+----------+-----------

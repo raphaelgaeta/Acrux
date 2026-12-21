@@ -12,7 +12,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-cp "$here"/fixtures/{vendas.csv,eua.csv,tipos.parquet,planilha.xlsx} "$work"
+cp "$here"/fixtures/{vendas.csv,eua.csv,tipos.parquet,planilha.xlsx,mistura.xlsx} "$work"
 sqlite3 "$work/banco.db" < "$here/fixtures/banco.sql"
 # Windows-1252, the way Excel's plain "CSV" saves it (kept out of git as bytes)
 printf 'cidade;valor\nS\xe3o Paulo;1,5\nA\xe7ail\xe2ndia;2\n' > "$work/ansi.csv"
@@ -78,6 +78,9 @@ show() {
     run head quebrado.csv
     run schema tarde.csv
     run rows tarde.csv --where x=8.1
+    # an xlsx whose types turn after row 100: they come from the whole sheet
+    run schema mistura.xlsx
+    run values mistura.xlsx t --contains b
     run head tipos.parquet -n 3
     run head banco.db -n 2
     run column banco.db data -n 3

@@ -1,5 +1,6 @@
 """Regenerates the binary fixtures: tipos.parquet (one column per Arrow type
-the grid adapter reads) and planilha.xlsx (two sheets). Needs pyarrow.
+the grid adapter reads), planilha.xlsx (two sheets) and mistura.xlsx (types
+that change after row 100). Needs pyarrow.
 Usage: python3 make_binary.py <output dir>"""
 import sys, zipfile, datetime as dt, decimal
 import pyarrow as pa, pyarrow.parquet as pq
@@ -33,10 +34,23 @@ def sheet(rows):
         out.append(f'<row r="{r}">{cells}</row>')
     return f'<?xml version="1.0" encoding="UTF-8"?><worksheet {NS}><sheetData>{"".join(out)}</sheetData></worksheet>'
 
-with zipfile.ZipFile(f"{out}/planilha.xlsx", "w") as z:
-    z.writestr("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
-    z.writestr("_rels/.rels", f'<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
-    z.writestr("xl/workbook.xml", f'<?xml version="1.0" encoding="UTF-8"?><workbook {NS} xmlns:r="{REL}"><sheets><sheet name="Vendas" sheetId="1" r:id="rId1"/><sheet name="Estoque" sheetId="2" r:id="rId2"/></sheets></workbook>')
-    z.writestr("xl/_rels/workbook.xml.rels", f'<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="{REL}/worksheet" Target="worksheets/sheet2.xml"/></Relationships>')
-    z.writestr("xl/worksheets/sheet1.xml", sheet([["produto", "qtd"], ["pão de queijo", 3], ["açaí", 5]]))
-    z.writestr("xl/worksheets/sheet2.xml", sheet([["item", "saldo"], ["café", 7.5]]))
+def workbook(path, sheets):
+    """An xlsx with these sheets: {name: rows}."""
+    parts = "".join(f'<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
+                    for i in range(1, len(sheets) + 1))
+    names = "".join(f'<sheet name="{name}" sheetId="{i}" r:id="rId{i}"/>' for i, name in enumerate(sheets, 1))
+    rels = "".join(f'<Relationship Id="rId{i}" Type="{REL}/worksheet" Target="worksheets/sheet{i}.xml"/>'
+                   for i in range(1, len(sheets) + 1))
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("[Content_Types].xml", f'<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>{parts}</Types>')
+        z.writestr("_rels/.rels", f'<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="{REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+        z.writestr("xl/workbook.xml", f'<?xml version="1.0" encoding="UTF-8"?><workbook {NS} xmlns:r="{REL}"><sheets>{names}</sheets></workbook>')
+        z.writestr("xl/_rels/workbook.xml.rels", f'<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{rels}</Relationships>')
+        for i, rows in enumerate(sheets.values(), 1):
+            z.writestr(f"xl/worksheets/sheet{i}.xml", sheet(rows))
+
+workbook(f"{out}/planilha.xlsx", {"Vendas": [["produto", "qtd"], ["pão de queijo", 3], ["açaí", 5]],
+                                  "Estoque": [["item", "saldo"], ["café", 7.5]]})
+# whole numbers until row 151, then 1.5; numbers, then a text: past the first
+# 100 rows, which Polars.NET infers the types from by default
+workbook(f"{out}/mistura.xlsx", {"Mistura": [["n", "t"]] + [[i, i] for i in range(1, 151)] + [[1.5, "abc"]]})
