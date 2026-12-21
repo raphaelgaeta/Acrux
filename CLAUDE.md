@@ -153,8 +153,10 @@ não acha projeto ("Couldn't find a project to run") e o `publish` falha com
 **NETSDK1099**, porque tenta aplicar single-file também no Acrux.Core, que é
 biblioteca.
 
-Pacotes: Polars.NET 1.0.1 (+ Native.win-x64/linux-x64/linux-arm64, Linq), Apache.Arrow
-23 (a 1.0.1 exige Arrow ≥ 23.0.0 — não fazer downgrade),
+Pacotes: Polars.NET 1.2.0 (+ Native.win-x64/linux-x64/linux-arm64; o LINQ, que o
+Acrux não usa, entrou no `Polars.NET.Core`, e o pacote `Polars.NET.Linq` acabou),
+que traz os leitores gerenciados do autor (`Kaminari.Seseragi.Files` e outros três
+`Kaminari.*`), Apache.Arrow 23 (a 1.2.0 exige Arrow ≥ 23.0.0 — não fazer downgrade),
 Microsoft.CodeAnalysis.CSharp.Scripting (terminal C#), Microsoft.Data.Sqlite
 (leitura de SQLite; traz o `e_sqlite3` nativo), Avalonia 12.1.6 (+ Desktop,
 Themes.Fluent) e Tmds.DBus.Protocol 0.94.1 (o cliente de D-Bus do próprio
@@ -212,8 +214,7 @@ Pelo GitHub Actions (`.github/workflows/release.yml`, desenho aprovado em
    Debian e do Ubuntu (ver "Os .deb"). Todos os pacotes levam a
    `LICENSE` e os avisos de terceiros (abaixo); os do app, também o `NOTICE`
    da arte. O app no arm64 fica de fora: não foi
-   testado, e o nativo arm64 do Polars pede glibc 2.39, o que deixa de fora
-   a maioria dos desktops ARM.
+   testado.
    O job do Windows espera o dono aprovar o Environment `signing` e assina
    os arquivos do Windows (ver "A assinatura do Windows", abaixo).
 3. Ele cria um release **rascunho**, com o `SHA256SUMS` e as notas (texto
@@ -226,7 +227,8 @@ Pelo GitHub Actions (`.github/workflows/release.yml`, desenho aprovado em
 **Os avisos de terceiros** (`scripts/third_party_notices.py`, desenho aprovado
 em 2026-11-17). Antes, os pacotes levavam só a `LICENSE` do Acrux, sem o texto
 das licenças do que vai dentro deles: o runtime do .NET, o Avalonia, o Skia,
-o Arrow, o SQLite, o Roslyn e os ~500 crates Rust do nativo do Polars. A CI
+o Arrow, o SQLite, o Roslyn e os 345 crates Rust do nativo do Polars (~500 até
+a 1.1.0, que ainda tinha no nativo o CSV e o Excel). A CI
 roda o script depois de cada `dotnet publish` em pasta, sem rede:
 - **o que entra:** o que o `*.deps.json` do publish lista, ou seja, só o que
   foi para a pasta (o app do Linux não leva os nativos do Windows). Os
@@ -247,8 +249,9 @@ roda o script depois de cada `dotnet publish` em pasta, sem rede:
   não tem texto de licença nem copyright, ou se um crate do Polars tem
   licença fora da lista. O `ALLOWED` são as licenças que o Fedora aceita para
   código (status `allowed` no fedora-license-data), porque o Copr só aceita
-  material sob a lista do Fedora. A exceção é o `tiny-keccak` (CC0-1.0), que
-  o próprio Fedora empacota pela regra de antes de 2022. **A CI parou numa
+  material sob a lista do Fedora. (O `tiny-keccak`, CC0-1.0, era a exceção,
+  pela regra do Fedora de antes de 2022; saiu do nativo na 1.2.0, e a exceção
+  saiu do script.) **A CI parou numa
   dependência nova?** Leia a licença dela. Se o Fedora a aceita, acrescente
   o id ao `ALLOWED`, ou o pacote ao `OVERRIDES`; se não aceita, a dependência
   não entra;
@@ -542,8 +545,7 @@ Fedora: quem usa Fedora instala com `dnf copr enable` e `dnf install`.
   Compilar no Copr com o .NET do Fedora (`dotnet-sdk-10.0`) daria um pacote
   menor, mas seria um terceiro build que ninguém testou, e o NuGet pediria
   rede no build;
-- **dois pacotes de um `.spec`:** o `acrux` (o CLI, em x86_64 e aarch64:
-  todo Fedora desde o 40 tem a glibc 2.39 que o nativo arm64 do Polars pede)
+- **dois pacotes de um `.spec`:** o `acrux` (o CLI, em x86_64 e aarch64)
   em `/usr/lib64/acrux-cli`, com `/usr/bin/acrux`; e o `acrux-desktop` (o
   app, só x86_64, como no release) em `/usr/lib64/acrux`, com
   `/usr/bin/acrux-desktop`, o `acrux.desktop`, o ícone e o tipo parquet. O
@@ -602,10 +604,9 @@ repositório:
   usa zstd, que o Debian 11 não abre. Os gatilhos do `dpkg`
   (`shared-mime-info`, `desktop-file-utils`, o cache de ícones) atualizam o
   sistema sozinhos, sem scripts de instalação;
-- **o `Depends`:** a glibc que o nativo do Polars pede (2.28 no amd64, 2.39
-  no arm64: no Debian 12 arm64, o `apt` recusa com "acrux : Depends: libc6
-  (>= 2.39) but 2.36-9 is to be installed", em vez do erro do Polars na
-  primeira consulta); o ICU do .NET, cujo nome muda a cada versão do
+- **o `Depends`:** a glibc que o nativo do Polars pede (2.28 nas duas
+  arquiteturas desde a 1.2.0; o arm64 pedia 2.39), para o `apt` recusar um
+  sistema antigo de saída, em vez do erro do Polars na primeira consulta; o ICU do .NET, cujo nome muda a cada versão do
   sistema (`libicu70` no Ubuntu 22.04, 72 no Debian 12, 74 no Ubuntu 24.04,
   76 no Debian 13), numa lista de alternativas de 70 a 80 (sistema novo com
   ICU mais novo: acrescente o nome); e, no app, o fontconfig e as
@@ -614,12 +615,17 @@ repositório:
   porque com o hífen o `dpkg` leria `ci.42` como revisão;
 - **testado na CI, a cada PR:** o job `deb` instala os `.deb` com o `apt`
   em contêineres limpos do Debian 12 e 13 e do Ubuntu 22.04 e 24.04 (amd64,
-  com o smoke test e o app aberto 10 s num Xvfb) e do Debian 13 e do Ubuntu
-  24.04 (arm64, smoke test), e confere que o Debian 12 arm64 recusa. O
+  com o smoke test e o app aberto 10 s num Xvfb) e nos mesmos quatro em arm64
+  (smoke test; até a 1.1.0 do Polars.NET, o Debian 12 e o Ubuntu 22.04 arm64
+  ficavam de fora, e a CI conferia que o `apt` recusava). O
   release só sai com todos verdes. O mesmo teste roda no laptop:
   `podman run --rm -v .:/repo:ro,Z -v <debs>:/debs:ro,Z debian:13
   /repo/installer/deb/test-deb.sh /debs` (conferido em 2026-11-18 com o
-  v0.3.1, nos seis sistemas, o arm64 pelo qemu);
+  v0.3.1, nos seis sistemas, o arm64 pelo qemu, e em 2026-12-21 com o
+  Polars.NET 1.2.0 no Debian 12 e no Ubuntu 22.04 arm64). O laptop não tem o
+  `dpkg-deb`: o `build-deb.sh` roda num contêiner Debian. Para o arm64, use a
+  imagem pelo digest (`skopeo inspect --raw`): um `--platform linux/arm64`
+  com o nome (`debian:12`) troca a imagem local que o nome aponta;
 - **atualizar:** não há repositório, então o `apt upgrade` não acha versão
   nova; a pessoa instala os arquivos do release seguinte. Um repositório
   APT (o OBS, build.opensuse.org, é o equivalente do Copr para o Debian e o
@@ -1287,9 +1293,12 @@ SQLite têm "tabelas" a escolher (`GetTableNames`: abas via ZIP puro, lendo
 `xl/workbook.xml`; tabelas e views de dados via `pragma_table_list`, sem
 as virtuais e suas `shadow`; 2+ abrem o
 `TableChoice`) → xlsx: a aba escolhida vira parquet temporário por
-`DataFrame.ReadExcel` (motor calamine; materializa em RAM, limitado a ~1M
-linhas pelo formato; **números chegam como double** — representação interna
-do Excel, validado por probe) → SQLite: a tabela escolhida vira parquet
+`DataFrame.ReadExcel` (o leitor gerenciado do Polars.NET desde a 1.2.0;
+materializa em RAM, limitado a ~1M linhas pelo formato; os tipos saem da aba
+inteira, porque o padrão são as 100 primeiras linhas e uma célula depois delas
+que não cabe no tipo derruba a leitura; números inteiros chegam como i64, os
+outros como f64, e uma coluna que mistura números e texto, como texto; até a
+1.1.0, o calamine entregava todo número como double) → SQLite: a tabela escolhida vira parquet
 temporário por leitura tipada para Arrow + `FromArrow` + `WriteParquet`
 (conexão só leitura, sem pool; materializa durante a conversão; ver
 armadilha de tipagem abaixo) → CSV é convertido **uma única vez**
@@ -1373,17 +1382,23 @@ Armadilhas).
   `Select(Len())`. Calculado inteiro, um filtro sobre as 700 colunas morria
   (ver Armadilhas). Quatro colunas por vez (`PlanConcurrency`): cada uma
   refaz o trabalho do plano, e o Polars já usa todos os núcleos em cada
-  execução. Com 30 de uma vez, filtrar e ordenar passou de 8 GB.
+  execução. Com 30 de uma vez, filtrar e ordenar passou de 8 GB. **Cada
+  execução vai no motor em memória** (`Engine.InMemory`, desde a 1.2.0, cujo
+  `Collect()` vai no streaming): no streaming, uma coluna de um script
+  ordenado (1M × 700) levava 2,5 s e 1,5 GB contra 0,2 s e 0,8 GB, e quatro
+  de uma vez passaram de 8 GB.
   - **Só quando a ordem das linhas se repete** (`PlanOrder`, lendo o
     `Explain(true)`): cada coluna vem de uma execução diferente, e uma
     ordem que mudasse entre elas desalinharia as colunas sem erro nenhum.
     Por lista do que se mediu estável: leitura, filtro, `Select`,
-    `WithColumns`, `Limit`/`Head`/`Tail`, ordenação, `GroupBy` com ordem
-    mantida, `Explode`, `Unpivot`, um passo que termina em `Collect()`.
-    `Unique` sem `maintainOrder`, join, `Shuffle`/`Sample`, nó
+    `WithColumns`, `Limit`/`Head`/`Tail`, ordenação com `maintainOrder`,
+    `GroupBy` com ordem mantida, `Explode`, `Unpivot`, um passo que termina
+    em `Collect()`. Ordenação ou `Unique` sem `maintainOrder` (a ordenação
+    era estável até a 1.1.0; ver Armadilhas), join, `Shuffle`/`Sample`, nó
     desconhecido: o resultado é calculado inteiro, numa execução, se
     couber no teto contando com tantas linhas quanto o arquivo; se não, o
-    terminal mostra os tamanhos e sugere o `Select` antes.
+    terminal mostra os tamanhos e sugere o `Select` antes (e o
+    `maintainOrder: true`, quando é ele que falta).
   - O plano é do cache e só é liberado depois da última carga em
     andamento: fechar o resultado no meio de uma carga não usa um handle
     liberado (conferido com 30 colunas em voo).
@@ -1611,44 +1626,48 @@ o `Describe` lê a mensagem na cultura invariante.
   `GroupBy` do Polars.NET mantém a ordem por padrão
   (`AGGREGATE[maintain_order: true]`); o `Unique`, não
   (`UNIQUE[maintain_order: false]`), e deu uma ordem diferente em cada uma
-  de 7 execuções. Filtro, ordenação com milhões de empates e `GroupBy`
-  deram a mesma ordem em 9, sozinhos, ao lado de outras colunas e em
-  paralelo. O `Sort` só mostra `maintain_order: true` quando ligado; sem
-  ele, a ordem dos empates se repetiu nas medições, mas não é garantida
-  pelo Polars.
+  de 7 execuções. **Na 1.2.0 (Polars 2.2, streaming por padrão), uma
+  ordenação sem `maintainOrder` muda os empates de lugar a cada execução**
+  (probe, 2026-12-21: 5M linhas ordenadas por uma coluna de 5 valores, 9
+  execuções, 9 ordens; na 1.0.1, a mesma nas 9). Com `maintainOrder: true`,
+  a mesma ordem em 9 execuções e em mais 8, 4 de cada vez, também com `Limit`
+  e `Tail`. O plano mostra as opções antes das colunas: `SORT BY [slice: (0,
+  10), maintain_order: true] [col("k")]`; sem a opção, o `PlanOrder` manda o
+  resultado para uma execução só. Filtro, `Select`, `WithColumns`, `Limit`,
+  `Tail`, `Unpivot` e `GroupBy` deram a mesma ordem em todas, nas duas
+  versões.
 
-### Polars.NET 1.0.1 (0.4.0 → 0.6.0 em 2026-07, por probe; → 1.0.1 em 2026-11-08)
-- **No Windows, o nativo do Polars exige o runtime do Visual C++.** O
-  `native_shim.dll` importa `VCRUNTIME140.dll` (a 0.6.0 importava também o
+### Polars.NET 1.2.0 (0.4.0 → 0.6.0 em 2026-07, por probe; → 1.0.1 em 2026-11-08; → 1.2.0 em 2026-12-21)
+- **No Windows, o nativo do Polars exigia o runtime do Visual C++** (até a
+  1.1.0). O `native_shim.dll` importava `VCRUNTIME140.dll` (a 0.6.0 também o
   `_1`), que vem do Visual C++ Redistributable e **não existe num Windows
-  limpo**. Lá, abrir qualquer arquivo dá "Error loading DataFrame: Dll was
+  limpo**. Lá, abrir qualquer arquivo dava "Error loading DataFrame: Dll was
   not found." (VM do Windows 11, 2026-11-08). O Wine tem uma cópia própria, e
   quase todo PC já tem o redistributable instalado: por isso ninguém tinha
-  visto. As outras importações são do Windows (o UCRT `api-ms-win-crt-*`
-  existe desde o Windows 10), e o `e_sqlite3.dll` não depende disso. O
-  instalador resolve; o zip pede o redistributable nas notas. A 1.1.0 ainda
-  importa; relatado ao autor com a sugestão de compilar com o CRT estático
-  (`+crt-static`; ErrorLSC/Polars.NET #37, 2026-11-10). Conferir as
+  visto. **Na 1.2.0, o nativo é compilado com o CRT estático** (`+crt-static`,
+  a sugestão de ErrorLSC/Polars.NET #37): as importações são só DLLs do
+  Windows (conferido na tabela PE do nupkg; o `e_sqlite3.dll` também não
+  depende do runtime). O instalador ainda baixa o redistributable quando ele
+  falta, e o zip ainda o pede nas notas: tirar isso pede um teste num Windows
+  limpo, com o Skia e o resto do app, e a VM não está mais limpa. Conferir as
   importações de um `.dll` novo: tabela de importação PE (o `objdump` do
   Fedora não lê PE).
-- **O nativo de cada plataforma pede outra coisa da máquina** (1.0.1 e
-  1.1.0, conferido em 2026-11-11):
+- **O nativo de cada plataforma pede outra coisa da máquina** (conferido em
+  2026-11-11 na 1.0.1 e na 1.1.0, e em 2026-12-21 na 1.2.0):
   - **x64 (Windows e Linux): AVX2.** O autor compila com
     `target-cpu=x86-64-v3` (o `release.yml` dele), então CPU sem AVX2
     (Intel antes de 2013, AMD antes de 2015, alguns Celeron e Pentium) cai
     com instrução ilegal. No Windows em ARM, o emulador (Prism) só tem AVX2
     a partir do Windows 11 24H2;
-  - **linux-x64: glibc 2.28**, porque sai de um contêiner
-    `manylinux_2_28`;
-  - **linux-arm64: glibc 2.39** (`pidfd_spawnp`, `__isoc23_strtol`), porque
-    sai do `cross`, sem esse contêiner. No Debian 12 (e no Raspberry Pi OS
-    Bookworm), a primeira chamada ao Polars falha com "GLIBC_2.38 not found"
-    (contêiner arm64 pelo qemu), e o `acrux version`, que não chama o
-    Polars, responde. Ficam de fora também Ubuntu 22.04, RHEL 9 e Amazon
-    Linux 2023. Relatado com a sugestão do contêiner
-    `manylinux_2_28_aarch64` no runner ARM, e pedido o `win-arm64`, que não
-    existe (ErrorLSC/Polars.NET #40). O nativo arm64 não tem `target-cpu`:
-    roda numa CPU ARMv8.0.
+  - **Linux, x64 e arm64: glibc 2.28**, porque os dois saem de contêineres
+    `manylinux_2_28`. Até a 1.1.0, o arm64 saía do `cross`, sem o contêiner,
+    e pedia a 2.39 (`pidfd_spawnp`, `__isoc23_strtol`): no Debian 12 (e no
+    Raspberry Pi OS Bookworm), no Ubuntu 22.04, no RHEL 9 e no Amazon Linux
+    2023, a primeira chamada ao Polars falhava com "GLIBC_2.38 not found".
+    O autor mudou o build pela sugestão de ErrorLSC/Polars.NET #40, e a
+    primeira chamada da 1.2.0 funciona num Debian 12 arm64 (contêiner pelo
+    qemu). O `win-arm64` não está nos planos dele. O nativo arm64 não tem
+    `target-cpu`: roda numa CPU ARMv8.0.
 
   Conferir num pacote novo: `readelf -V libnative_shim.so | grep -o
   'GLIBC_[0-9.]*' | sort -V | tail -1`.
@@ -1661,6 +1680,23 @@ o `Describe` lê a mensagem na cultura invariante.
   está na armadilha de ordenar linhas largas, abaixo). O `filter` com
   janela larga continuou estourando na 1.0.1 com ordenar e cortar, streaming
   ou `TopK`: a correção em duas passadas vale para as duas versões.
+- **A troca 1.0.1 → 1.2.0 foi medida antes e depois** (branch
+  `refactor/polars-1.2.0`, 2026-12-21; o release v0.4.1 contra a branch, no
+  laptop, teto de 8 GB, mediana de 3, pico de `RssAnon`; o de 700 colunas × 5M
+  é o do benchmark). Ficaram iguais: os comandos de parquet (`rows`, `schema`,
+  `column`, `filter --last`, `values`, `rows --where`, ±0,03 s; o `head -n 5`
+  passou de 54 para 413 MB), a rolagem das 700 colunas (5,6 s, 4,7 → 4,9 GB),
+  o filtro, o agrupamento e a ordenação com `maintainOrder` no terminal (22,4
+  → 22,7 s, 5,3 GB, depois do motor em memória), com 240 mil células
+  conferidas pelo `row_id`, nenhuma errada. O xlsx de 48 MB ficou mais rápido
+  (2,4 → 1,7 s, 671 → 574 MB). **O CSV ficou mais lento**: no de 2M linhas
+  (108 MB), `rows` 0,36 → 0,83 s, `values` 0,38 → 0,62 s, `convert` para
+  parquet 0,36 → 0,64 s, com a memória igual ou menor; boa parte é o leitor
+  gerenciado aquecendo a cada processo (~0,25 s no 1º `Schema`), e o resto é
+  a inferência (ver "Inferência de schema do CSV"). O `convert --where` para
+  CSV, 0,66 → 0,92 s e 442 → 202 MB. O CLI publicado ficou ~23 MB menor (o
+  nativo sem o CSV e o Excel). As armadilhas da 1.0.1 que a 1.2.0 corrigiu
+  ficaram descritas no passado, cada uma com a versão.
 - `PolarsSchema.ToDictionary()` **foi removido** → `ToFrozenDictionary()` para
   buscar por nome; **para listar colunas na ordem do arquivo, `ToList()`**
   (ver abaixo).
@@ -1712,25 +1748,30 @@ o `Describe` lê a mensagem na cultura invariante.
   memória além do que o Polars já usa (~660 MB de pico com 32 threads).
   Também: com fuso nos dados, o `Str.ToDatetime` sem formato **é recusado
   pelo próprio Polars**; o `TextDates` sempre passa formato explícito.
-- **Inferência de schema do CSV é por amostra** (default 100 linhas): int que
-  vira float depois da amostra → "could not parse `8.1` as dtype `i64`" no
-  sink. `inferSchemaLength: null` NÃO significa "arquivo todo" (cai no
-  default, diferente do Python) e `ulong.MaxValue` dá "capacity overflow"
-  nativo. **Continua assim na 1.0.1**, apesar de a nota da 0.7.0 prometer
-  varrer o arquivo todo quando o parâmetro falta: `ScanCsv` sem ele ainda
-  falha com um float na linha 200.001 (probe, 2026-11-08), nem na 1.1.0
-  (`ReadCsv` também). A causa está no shim: com o valor nulo, ele não chama
-  `with_infer_schema_length`, e o Polars fica nas suas 100 linhas
-  (ErrorLSC/Polars.NET #36, 2026-11-10). Estratégia do app (`CsvSource.Write`): amostra de 10k (~235 ms em
-  104 MB) + retry com 1M (~15 s) só quando falha. `decimalComma` errado NÃO
-  dá erro — a coluna vira string silenciosamente; por isso a convenção
-  decimal é farejada nos dados e, no retry, o valor ofensor da mensagem de
-  erro pode invertê-la. O sink que falha imprime ruído no stderr
-  ("Attempting fallback to Eager Write") e deixa parquet vazio — apagar.
-- **O leitor CSV do Polars exige UTF-8 estrito**: CSV "ANSI" do Excel
-  (Windows-1252, o formato do "Salvar como CSV" sem UTF-8) falha com
-  "invalid utf-8 sequence". O enum `CsvEncoding` só tem `UTF8` e `LossyUTF8`,
-  e o lossy **troca acentos por �** (validado) — não usar. A solução é a
+- **Inferência de schema do CSV é por amostra** (padrão: 100 linhas): um int
+  que vira float depois da amostra falha quando o plano roda, no sink. Desde
+  a 1.2.0, o leitor de CSV é gerenciado (`Kaminari.Seseragi.Files`), e o erro
+  é uma `CsvValueException` (`Column`, `Row`, `Value`: "'8.1' is not an Int64
+  integer (the column's type was inferred from the first 10000 rows: …)");
+  uma linha quebrada é uma `CsvFormatException`. Até a 1.1.0, as duas vinham
+  como texto ("could not parse `8.1` as dtype `i64`", "invalid csv file"), e
+  o `inferSchemaLength: null` ficava nas 100 linhas (ErrorLSC/Polars.NET #36);
+  na 1.2.0, `null` ou um valor acima de 16.777.216 inferem do arquivo todo,
+  lido para a memória. Estratégia do app (`CsvSource.Write`): amostra de 10k
+  e, só numa `CsvValueException`, nova tentativa com 1M. **A inferência
+  gerenciada é lenta** (probe no CSV de 2M linhas, 108 MB, aquecido): 10k
+  linhas em 59 ms (5 ms na 1.0.1), 100k em 1,3 s (55 ms), 1M em 13,8 s
+  (0,57 s); a nova tentativa ficou ~25 vezes mais cara. `decimalComma` errado
+  NÃO dá erro — a coluna vira string silenciosamente; por isso a convenção
+  decimal é farejada nos dados e, na nova tentativa, o `Value` da exceção
+  pode invertê-la.
+- **O leitor CSV do Polars exigia UTF-8 estrito** (até a 1.1.0): CSV "ANSI"
+  do Excel (Windows-1252, o formato do "Salvar como CSV" sem UTF-8) falhava
+  com "invalid utf-8 sequence". O enum `CsvEncoding` só tinha `UTF8` e
+  `LossyUTF8`, e o lossy **troca acentos por �** (validado) — não usar. Na
+  1.2.0, o `CsvEncoding` aceita qualquer codificação do .NET
+  (`CsvEncoding.Windows1252`), o que poderia substituir a cópia em UTF-8; não
+  foi medido nem trocado. A solução em uso é a
   transcodificação streaming no `CsvSource.Open` (cp1252 sem BOM,
   UTF-16 via BOM). No net10.0 o `CodePagesEncodingProvider` já vem no
   framework — o pacote `System.Text.Encoding.CodePages` é desnecessário
@@ -1771,9 +1812,10 @@ o `Describe` lê a mensagem na cultura invariante.
   validados) e poderiam substituir a varredura de máscara booleana no
   `FilterEngine` — mudança de desenho, requer aval do dono.
 - `LazyFrame.Collect(Engine)`: enum `[Auto, InMemory, Streaming, Gpu]`.
-  **`Engine.Gpu` no Windows é fallback silencioso para CPU** (validado em
-  máquina com RTX 4070: nenhuma DLL CUDA carregada, tempos idênticos à CPU;
-  nunca lança erro, então try/catch NÃO detecta). A engine GPU do Polars é
+  **Desde a 1.2.0, `Engine.Gpu` lança `NotSupportedException`** (conferido,
+  ErrorLSC/Polars.NET #39). Até a 1.1.0, era fallback silencioso para a CPU
+  (validado em máquina com RTX 4070: nenhuma DLL CUDA carregada, tempos
+  idênticos à CPU; nunca lançava erro). A engine GPU do Polars é
   o cudf-polars, camada Python sobre libcudf, Linux/WSL2 apenas — não existe
   no núcleo Rust que o Polars.NET embrulha. No código do polars-lazy 0.55.2,
   o `Engine::Gpu` só liga uma flag (`OptFlags::GPU`, que o Python usa para
@@ -1793,7 +1835,10 @@ o `Describe` lê a mensagem na cultura invariante.
   Agrupar também cairia (2,3 GB → 169 MB, por probe), mas o resultado do
   terminal passa pelo `PlanOrder`, medido com o motor em memória: revalidar
   a ordem antes de trocar ali. Escolher o motor por consulta, medindo; nada
-  de seletor para o usuário.
+  de seletor para o usuário. **Na 1.2.0, o `Auto` é o streaming** (como no
+  Polars 2.x), e um `Collect()` sem motor vai nele; o resultado de script
+  fica no motor em memória (ver "O cache de colunas"), e o resto, medido na
+  bateria da troca (abaixo), ficou no `Auto`.
 - Strings continuam chegando como `StringViewArray` (não `StringArray`).
 - **Tipo de array sem `case` no `PolarsTableAdapter.GetCellValue` cai no
   `_ => array.ToString()`, e a célula mostra o *nome do tipo* do array.**
@@ -1836,29 +1881,32 @@ o `Describe` lê a mensagem na cultura invariante.
   mensagem. Formato conferido na 1.0.1 com `select`, `filter` e `group_by`
   de coluna inexistente e com texto + número. Erro sem plano (um `Cast`
   impossível, por exemplo) sai igual.
-- **Na 1.0.1, `QuoteStyle.Necessary` e `Always` estão trocados** (probe,
-  2026-12-06, no `SinkCsv` e no `WriteCsv`): o `Necessary`, que é o padrão,
-  põe aspas em todo campo, e um nulo sai `""`, que o Polars, o Acrux
-  incluído, lê de volta como texto vazio. O `Always` dá o "só onde precisa".
-  O `CsvExport` passa `Always`; **a 1.1.0 corrigiu** (conferido), então, ao
-  subir a versão, troque para `Necessary` (o smoke test acusa: todo campo do
-  CSV de saída passaria a vir entre aspas). O `NonNumeric` e o `Never` saem
-  certos nas duas. Quem lê o arquivo de volta para conferir: o
+- **Na 1.0.1, `QuoteStyle.Necessary` e `Always` estavam trocados** (probe,
+  2026-12-06, no `SinkCsv` e no `WriteCsv`): o `Necessary` punha aspas em todo
+  campo, e um nulo saía `""`, que o Polars, o Acrux incluído, lê de volta
+  como texto vazio. A 1.1.0 corrigiu, e desde a 1.2.0 o `CsvExport` passa
+  `Necessary` (o smoke test confere: com o estilo errado, todo campo do CSV de
+  saída vem entre aspas). Quem lê o arquivo de volta para conferir: o
   `File.ReadAllText` do .NET tira o BOM sem avisar; leia os bytes.
 - **O `SinkCsv` escreve a hora de uma coluna com fuso no fuso dela**, sem o
   fuso (com um `datetimeFormat` sem `%z`), e recusa binário ("cannot be
-  written to CSV"), lista ("does not support nested data") e duração. O
-  `%.f` do formato só escreve a fração de segundo quando ela existe.
-- **Erro de leitura de CSV traz dicas do Python** (`infer_schema_length`,
-  `schema_overrides`, `null_values`, que o Acrux não tem) entre a primeira
-  linha e o erro do próprio leitor, e repete o valor três vezes: numa linha
-  lida como um campo só, ~300 caracteres cada (arquivo de um usuário,
-  2026-12). O `PolarsErrors.Brief` deixa a primeira linha e o erro do leitor,
-  numa linha, com os trechos entre crases cortados em 60 caracteres e as
-  quebras dentro deles como `↵` (uma aspa solta faz o leitor seguir pelas
-  linhas seguintes). O `CsvSource.Write` acrescenta o separador usado
-  ("Reading as CSV separated by ';': …"), e um erro de estrutura (`invalid csv
-  file`) não dispara mais a nova tentativa com 1M linhas, que falhava igual.
+  written to CSV") e lista ("does not support nested data"). Duração ele
+  recusava até a 1.1.0; a 1.2.0 a escreve em ISO 8601 (`PT1.5S`), mas o
+  `CsvExport` continua recusando, antes do sink. O `%.f` do formato só
+  escreve a fração de segundo quando ela existe.
+- **Erro de leitura de CSV trazia dicas do Python** (até a 1.1.0:
+  `infer_schema_length`, `schema_overrides`, `null_values`, que o Acrux não
+  tem) entre a primeira linha e o erro do próprio leitor, e repetia o valor
+  três vezes: numa linha lida como um campo só, ~300 caracteres cada (arquivo
+  de um usuário, 2026-12). O `PolarsErrors.Brief` deixa a primeira linha e o
+  erro do leitor, numa linha, com os trechos entre crases cortados em 60
+  caracteres e as quebras dentro deles como `↵`. O leitor gerenciado da 1.2.0
+  dá uma linha só, que começa pelo caminho lido ("…/arquivo.csv: Row 2 (line
+  3): field 1 has text after its closing quote …"), sem as dicas e sem o
+  ruído no stderr; o `CsvSource.Write` tira o caminho, que pode ser o da cópia
+  em UTF-8, e acrescenta o separador usado ("Reading as CSV separated by ';':
+  …"). Uma `CsvFormatException` não dispara a nova tentativa com 1M linhas,
+  que falharia igual.
 - **O separador do CSV vinha da primeira linha** (até 2026-12): a mais
   contada entre `;`, `,` e TAB, e `,` se nenhuma aparecesse. Num arquivo
   exportado com uma linha vazia no topo (o de um usuário, no Windows), a
@@ -1883,11 +1931,13 @@ o `Describe` lê a mensagem na cultura invariante.
   `DataFrame.ReadDatabase(IDataReader, batchSize)` recebe um *leitor*, não
   um caminho, e lê tudo para Arrow (eager). **Não fecha o leitor**: o
   chamador faz `using`. `LazyFrame.ScanDatabase(Func<IDataReader>, …)` abre
-  dois leitores (schema + dados) e fecha os dois, mas `SinkParquet` sobre ele
-  **não faz streaming**: o motor novo dá panic "not yet implemented:
-  AnonymousScan" no stderr e cai para escrita eager. A RAM é a mesma do
-  `ReadDatabase`, e ainda há ruído. Igual na 1.1.0 (ErrorLSC/Polars.NET
-  #38, 2026-11-10). Para SQLite, nem o `ReadDatabase` serve:
+  dois leitores (schema + dados) e fecha os dois. Até a 1.1.0, `SinkParquet`
+  sobre ele **não fazia streaming**: o motor novo dava panic "not yet
+  implemented: AnonymousScan" no stderr e caía para escrita eager
+  (ErrorLSC/Polars.NET #38); na 1.2.0 a fonte é um plugin de leitura do
+  próprio motor, e o sink grava sem ruído (conferido com 200 mil linhas; a
+  memória não foi medida). O Acrux não usa o `ScanDatabase`. Para SQLite, nem
+  o `ReadDatabase` serve:
   ele confia no tipo que o leitor informa (ver SQLite abaixo).
 - **`PolarsSchema.ToFrozenDictionary()` não preserva a ordem das colunas**
   (validado: 40 colunas voltam embaralhadas). `ToList()` e `ToArrowSchema()`
