@@ -173,10 +173,7 @@ public static class CsvExport
         using var local = zoned.Length > 0 ? plan.WithColumns(zoned) : null;
 
         (local ?? plan).SinkCsv(output, includeHeader: start, includeBom: start, separator: convention.Separator, decimalComma: convention.DecimalComma,
-            // = quotes only where needed: Polars.NET 1.0.1 swaps Necessary and Always
-            // (Necessary quotes every field, and a null comes out as "", an empty
-            // text). Fixed in 1.1.0: switch to Necessary when upgrading.
-            quoteStyle: QuoteStyle.Always,
+            quoteStyle: QuoteStyle.Necessary,
             dateFormat: "%Y-%m-%d", datetimeFormat: "%Y-%m-%d %H:%M:%S%.f", timeFormat: "%H:%M:%S%.f",
             checkExtension: false);
         return zoned.Length;

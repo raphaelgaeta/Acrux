@@ -48,10 +48,6 @@ ALLOWED = {
     "CDLA-Permissive-2.0", "ISC", "MIT", "MPL-2.0", "Unicode-3.0", "Zlib",
 }
 
-# Fedora allows CC0-1.0 on code only where it was before 2022-08-01, and ships
-# this crate itself (rust-tiny-keccak, CC0-1.0, in Fedora 44).
-CRATE_EXCEPTIONS = {"tiny-keccak": "CC0-1.0"}
-
 # Packages whose nuspec doesn't say enough: a license file without an SPDX
 # expression, or an expression without a license text or copyright.
 OVERRIDES = {
@@ -59,6 +55,10 @@ OVERRIDES = {
     # the four Polars.NET packages ship only the crate list; the wrapper's own
     # MIT license is in the author's repository (ErrorLSC/Polars.NET)
     "Polars.NET": {"text": "Polars.NET-LICENSE.txt"},
+    # Polars.NET's own managed libraries (1.2.0), from the same repository and license
+    "Kaminari": {"text": "Polars.NET-LICENSE.txt"},
+    # declares BSD-3-Clause without the text: COPYING.txt of brantburnett/Snappier
+    "Snappier": {"text": "Snappier-LICENSE.txt"},
 }
 
 STANDARD_TEXTS = {"MIT": "MIT.txt", "Apache-2.0": "Apache-2.0.txt"}
@@ -227,8 +227,7 @@ def main():
         page = polars.read_text(encoding="utf-8")
         crates = polars_crates(page)
         for crate, spdx_id in crates:
-            exception = CRATE_EXCEPTIONS.get(crate.split(" ")[0])
-            if spdx_id not in ALLOWED and exception != spdx_id:
+            if spdx_id not in ALLOWED:
                 problems.append(f"Polars crate {crate}: license {spdx_id} is not on ALLOWED (Fedora's list)")
             spdx.add(spdx_id)
 
