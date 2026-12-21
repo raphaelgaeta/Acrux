@@ -27,11 +27,10 @@ debversion=${version//-/\~}
 icu=$(printf 'libicu%s | ' 80 79 78 77 76 75 74 73 72 71 70)
 icu=${icu% | }
 case $arch in
-    # Polars' native library: glibc 2.28 on x64, 2.39 on arm64 (built without
-    # the manylinux container); apt then refuses an older system up front,
-    # instead of Polars failing at the first query
-    amd64) libc="libc6 (>= 2.28)";;
-    arm64) libc="libc6 (>= 2.39)";;
+    # Polars' native library: glibc 2.28 on both (built in the manylinux_2_28
+    # containers since Polars.NET 1.2.0; arm64 needed 2.39 before); apt then
+    # refuses an older system up front, instead of Polars failing at the first query
+    amd64|arm64) libc="libc6 (>= 2.28)";;
     *) echo "build-deb.sh: unknown architecture $arch" >&2; exit 2;;
 esac
 depends="$libc, libgcc-s1, libstdc++6, $icu"

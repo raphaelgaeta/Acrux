@@ -80,10 +80,10 @@ sudo dnf install acrux acrux-desktop    # the command line and the desktop app
 install `acrux` alone. The packages are the release's own files, repackaged.
 
 The x64 builds, Windows and Linux, need a CPU with AVX2: Intel since 2013, AMD
-since 2015, though some Celeron and Pentium models lack it. The Linux arm64
-build needs glibc 2.39 or newer (Ubuntu 24.04, Debian 13, Fedora 40 and
-later), so it doesn't run on Debian 12, Raspberry Pi OS Bookworm or Ubuntu
-22.04 yet. Both requirements come from the Polars engine's native library.
+since 2015, though some Celeron and Pentium models lack it. The Linux builds,
+x64 and arm64, need glibc 2.28 or newer; they are tested on Debian 12 and 13
+and on Ubuntu 22.04 and 24.04. Both requirements come from the Polars engine's
+native library.
 
 From the release after v0.3.3 on, the Windows files are code-signed by
 "Open Source Developer Raphael Henrique Gaeta Moreno" (a Certum certificate).

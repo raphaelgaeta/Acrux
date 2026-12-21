@@ -168,18 +168,23 @@ public static class DataFrameProvider
         return names.ToArray();
     }
 
+    // The rows of an xlsx sheet, header included.
+    private const ulong ExcelMaxRows = 1_048_576;
+
     /// <summary>
-    /// xlsx → temp parquet. ReadExcel (native calamine engine) materializes
-    /// the sheet in RAM, but the xlsx format caps at ~1M rows so the peak is
-    /// bounded. Note: Excel stores every number as floating point, so integer
-    /// columns arrive as double (probe-validated).
+    /// xlsx → temp parquet. ReadExcel (Polars.NET's managed reader since
+    /// 1.2.0) materializes the sheet in RAM, but the xlsx format caps at ~1M
+    /// rows so the peak is bounded. Whole numbers arrive as i64, other numbers
+    /// as f64, and a column mixing numbers and text as text.
     /// </summary>
     private static string ConvertExcel(string path, int sheetIndex, string tempDir, string baseName)
     {
         var temp = Path.Combine(tempDir, $"{baseName}_pid{Environment.ProcessId}_{Guid.NewGuid():N}.parquet");
         try
         {
-            using var df = DataFrame.ReadExcel(path, sheetIndex: (ulong)sheetIndex);
+            // Types from the whole sheet: from the first 100 rows (the default),
+            // a 1.5 or a text past them fails the read, naming the cell.
+            using var df = DataFrame.ReadExcel(path, sheetIndex: (ulong)sheetIndex, inferSchemaLen: ExcelMaxRows);
             df.WriteParquet(temp);
             return temp;
         }

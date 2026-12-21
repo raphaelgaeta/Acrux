@@ -107,7 +107,7 @@ $ acrux rows tipos.parquet
 
 $ acrux schema planilha.xlsx
 produto  str
-qtd      f64
+qtd      i64
 [exit 0]
 
 $ acrux rows planilha.xlsx
@@ -211,21 +211,27 @@ Bia                      | 25
 [exit 0]
 
 $ acrux head quebrado.csv
-Streaming Sink failed: could not parse `"z"z` as dtype `str` at column 'a' (column number 1)
-
-The current offset in the file is 8 bytes.
-
-You might want to try:
-- increasing `infer_schema_length` (e.g. `infer_schema_length=10000`),
-- specifying correct dtype with the `schema_overrides` argument
-- setting `ignore_errors` to `True`,
-- adding `"z"z` to the `null_values` list.
-
-Original error: ```invalid csv file
-
-Field `"z"z` is not properly escaped.```. Attempting fallback to Eager Write...
-acrux: Reading as CSV separated by ';': could not parse `"z"z` as dtype `str` at column 'a' (column number 1): invalid csv file: Field `"z"z` is not properly escaped.
+acrux: Reading as CSV separated by ';': Row 2 (line 3): field 1 has text after its closing quote (a quote inside a quoted field is doubled)
 [exit 1]
+
+$ acrux schema tarde.csv
+id  i64
+x   f64
+[exit 0]
+
+$ acrux rows tarde.csv --where x=8.1
+1
+[exit 0]
+
+$ acrux schema mistura.xlsx
+n  f64
+t  str
+[exit 0]
+
+$ acrux values mistura.xlsx t --contains b
+abc
+(1 value)
+[exit 0]
 
 $ acrux head tipos.parquet -n 3
 i8   | i16  | i32   | i64           | u8   | u32        | u64                 | f32   | f64   | bool  | texto           | largo | data       | ts                  | ts_tz                      | decimal | blob     | lista  | hora     | duracao   

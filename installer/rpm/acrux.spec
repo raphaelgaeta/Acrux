@@ -3,8 +3,7 @@
 # compiling again: .copr/Makefile downloads them for the release tag and
 # passes the version (rpmbuild --define "acrux_version 0.3.1").
 #
-# acrux          the command line, x86_64 and aarch64 (Polars' arm64 native
-#                needs glibc 2.39, which every Fedora since 40 has)
+# acrux          the command line, x86_64 and aarch64
 # acrux-desktop  the desktop app, x86_64 only, like the release
 #
 # Both are self-contained: they carry their own .NET runtime, so they don't
@@ -32,7 +31,7 @@ Summary:        Read large parquet, CSV, Excel and SQLite files from the command
 # Acrux is MIT; the rest is what it bundles, as scripts/third_party_notices.py
 # --spdx prints it for the release (the .NET runtime, Arrow, SQLite, Roslyn,
 # the Rust crates inside Polars). Update it when that output changes.
-License:        MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND CC0-1.0 AND CDLA-Permissive-2.0 AND ISC AND MPL-2.0 AND Unicode-3.0 AND Zlib
+License:        MIT AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND Unicode-3.0 AND Zlib
 URL:            https://github.com/raphaelgaeta/Acrux
 Source0:        %{url}/releases/download/v%{version}/acrux-cli-v%{version}-linux-x64.tar.gz
 Source1:        %{url}/releases/download/v%{version}/acrux-cli-v%{version}-linux-arm64.tar.gz
@@ -56,7 +55,7 @@ The x86_64 build needs a CPU with AVX2 (Intel since 2013, AMD since 2015).
 %ifarch x86_64
 %package        desktop
 Summary:        Desktop viewer for large parquet, CSV, Excel and SQLite files
-License:        MIT AND CC-BY-ND-4.0 AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND CC0-1.0 AND CDLA-Permissive-2.0 AND ISC AND MPL-2.0 AND Unicode-3.0 AND Zlib
+License:        MIT AND CC-BY-ND-4.0 AND Apache-2.0 AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND Unicode-3.0 AND Zlib
 Requires:       libicu
 # Avalonia loads these at run time, so rpm can't see them
 Requires:       libX11.so.6()(64bit)

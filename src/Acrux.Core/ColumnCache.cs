@@ -154,7 +154,7 @@ public sealed class ColumnCache : IDisposable
                 long rows = await Task.Run(() =>
                 {
                     using var count = plan.Select(Polars.CSharp.Polars.Len());
-                    using var df = count.Collect();
+                    using var df = count.Collect(Engine.InMemory);
                     return Convert.ToInt64(df[0, 0]);
                 });
                 CheckRows(rows);
@@ -170,11 +170,13 @@ public sealed class ColumnCache : IDisposable
                     $"This result uses {unstable}, whose row order can change from run to run, so it is computed in one go. "
                     + $"Its {fields.Count:N0} columns could take up to {FormatBytes(expected)} "
                     + $"(with as many rows as the file), and the memory budget is {FormatBytes(memory.Limit)} now. "
-                    + "Select the columns you need first, e.g. df.Select(\"a\", \"b\").");
+                    + (unstable.EndsWith("without maintainOrder", StringComparison.Ordinal)
+                        ? "Pass maintainOrder: true to keep the order, e.g. df.Sort(\"a\", maintainOrder: true), or select the columns you need first, e.g. df.Select(\"a\", \"b\")."
+                        : "Select the columns you need first, e.g. df.Select(\"a\", \"b\")."));
 
             var whole = await Task.Run(() =>
             {
-                using var df = plan.Collect();
+                using var df = plan.Collect(Engine.InMemory);
                 return df.ToArrow();
             });
             plan.Dispose();
@@ -362,11 +364,15 @@ public sealed class ColumnCache : IDisposable
         return df.ToArrow();
     }
 
-    // one run of the plan for one column: Polars reads only what it needs
+    // one run of the plan for one column: Polars reads only what it needs.
+    // In memory, as until Polars.NET 1.1.0, where PlanOrder was measured: on
+    // the streaming engine (1.2.0's default) one column of a sorted script of
+    // 1M rows × 700 columns took 2.5 s and 1.5 GB against 0.2 s and 0.8 GB,
+    // and four at a time passed 8 GB (probe, 2026-12-21).
     private static RecordBatch LoadFromPlan(LazyFrame plan, string column)
     {
         using var selected = plan.Select(new[] { column });
-        using var df = selected.Collect();
+        using var df = selected.Collect(Engine.InMemory);
         return df.ToArrow();
     }
 
