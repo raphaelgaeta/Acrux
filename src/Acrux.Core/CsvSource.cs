@@ -1,3 +1,4 @@
+using Kaminari.Seseragi.Files.Csv;
 using Polars.CSharp;
 namespace Acrux;
 
@@ -17,10 +18,10 @@ namespace Acrux;
 public sealed class CsvSource : IDisposable
 {
     // CSV type-inference samples. Polars' default (100 rows) misfires easily
-    // (an int column turning float at row 200 → "could not parse"); 10k costs
+    // (an int column turning float at row 200 → CsvValueException); 10k costs
     // ~hundreds of ms on a 100 MB CSV (measured). If it still misfires, retry
-    // with 1M — expensive (~15 s/100 MB) but only paid when needed.
-    // Do NOT use ulong.MaxValue: native "capacity overflow" (validated).
+    // with 1M, only paid when needed. Not null (the whole file): Polars.NET
+    // reads the whole input into memory to infer from it.
     private const ulong InferSchemaRows = 10_000;
     private const ulong InferSchemaRowsRetry = 1_000_000;
 
@@ -85,17 +86,14 @@ public sealed class CsvSource : IDisposable
             {
                 Run(output, write, InferSchemaRows);
             }
-            catch (Exception ex) when (
-                (ex.Message.Contains("could not parse") || ex.Message.Contains("invalid primitive value"))
-                && !ex.Message.Contains("invalid csv file"))   // a broken row: a bigger sample won't mend it
+            catch (CsvValueException ex)   // not CsvFormatException: a bigger sample won't mend a broken row
             {
                 // The sample got a type wrong (e.g. an int column that turns
                 // float later) — retry with a much larger sample. The failed
                 // value comes in the message: if it contradicts the chosen
                 // decimal convention (e.g. `8.1` with decimalComma on), flip
                 // it — otherwise the column would silently become a string.
-                var offender = System.Text.RegularExpressions.Regex
-                    .Match(ex.Message, "could not parse `\"?([^`\"]+)\"?`").Groups[1].Value;
+                var offender = ex.Value;
                 if (DecimalComma && System.Text.RegularExpressions.Regex.IsMatch(offender, @"^-?\d+\.\d+$"))
                     DecimalComma = false;
                 else if (!DecimalComma && System.Text.RegularExpressions.Regex.IsMatch(offender, @"^-?\d+,\d+$"))
@@ -108,8 +106,11 @@ public sealed class CsvSource : IDisposable
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             // which separator was used says most about a CSV that won't read
-            throw new InvalidDataException(
-                $"Reading as CSV separated by {SeparatorName(Separator)}: {PolarsErrors.Brief(ex)}", ex);
+            // the reader's message starts with the path it read, which can be the UTF-8 copy
+            var brief = PolarsErrors.Brief(ex);
+            if (brief.StartsWith(_utf8Path + ": ", StringComparison.Ordinal))
+                brief = brief[(_utf8Path.Length + 2)..];
+            throw new InvalidDataException($"Reading as CSV separated by {SeparatorName(Separator)}: {brief}", ex);
         }
     }
 
@@ -134,8 +135,7 @@ public sealed class CsvSource : IDisposable
         }
         catch
         {
-            // a failed sink can leave a partial/empty file behind (the
-            // native layer attempts an eager-write fallback before throwing).
+            // a failed sink can leave a partial file behind.
             // A cleanup that fails must not hide why the write failed: with a
             // folder for output, File.Delete throws UnauthorizedAccessException,
             // and its "Access to the path is denied" took the sink's place.

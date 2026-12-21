@@ -211,8 +211,17 @@ Bia                      | 25
 [exit 0]
 
 $ acrux head quebrado.csv
-acrux: Reading as CSV separated by ';': quebrado.csv: Row 2 (line 3): field 1 has text after its closing quote (a quote inside a quoted field is doubled)
+acrux: Reading as CSV separated by ';': Row 2 (line 3): field 1 has text after its closing quote (a quote inside a quoted field is doubled)
 [exit 1]
+
+$ acrux schema tarde.csv
+id  i64
+x   f64
+[exit 0]
+
+$ acrux rows tarde.csv --where x=8.1
+1
+[exit 0]
 
 $ acrux head tipos.parquet -n 3
 i8   | i16  | i32   | i64           | u8   | u32        | u64                 | f32   | f64   | bool  | texto           | largo | data       | ts                  | ts_tz                      | decimal | blob     | lista  | hora     | duracao   

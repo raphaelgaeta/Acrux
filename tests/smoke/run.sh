@@ -24,6 +24,9 @@ printf 'sep=;\n"produto";"valor"\n"Café";32,9\n"Açaí";10,5\n' > "$work/excel_
 printf '"nome, sobrenome, apelido";"idade"\n"Ana";30\n"Bia";25\n' > "$work/virgulas.csv"
 # a row the parser can't read: the error in one line, with the separator used
 printf '"a";"b"\n"x";"y"\n"z"z;1\n' > "$work/quebrado.csv"
+# a column whose type turns after the 10,000-row sample, with a decimal comma
+# the first lines didn't show: the read is retried with a larger sample
+awk 'BEGIN { print "id;x"; for (i = 0; i < 12000; i++) print i ";" (i == 11000 ? "8,1" : i) }' > "$work/tarde.csv"
 # the format comes from the bytes, not the name
 cp "$work/vendas.csv" "$work/sem_extensao"
 cp "$work/banco.db" "$work/dados.csv"
@@ -73,6 +76,8 @@ show() {
     run schema excel_sep.csv
     run head virgulas.csv
     run head quebrado.csv
+    run schema tarde.csv
+    run rows tarde.csv --where x=8.1
     run head tipos.parquet -n 3
     run head banco.db -n 2
     run column banco.db data -n 3
