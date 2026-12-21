@@ -77,8 +77,7 @@ jobs:
           tar -czf acrux-cli-${{ needs.version.outputs.label }}-${{ matrix.rid }}.tar.gz -C out acrux-cli
           installer/deb/build-deb.sh acrux out/acrux-cli ${{ needs.version.outputs.version }} \
             ${{ matrix.rid == 'linux-x64' && 'amd64' || 'arm64' }} .
-      # x64 only: the desktop app on 64-bit ARM is untested, and Polars' arm64
-      # native needs glibc 2.39, which leaves most ARM desktops out
+      # x64 only: the desktop app on 64-bit ARM is untested
       - name: "Desktop app: a folder with install.sh (self-contained)"
         if: matrix.rid == 'linux-x64'
         run: |
@@ -119,8 +118,7 @@ jobs:
           retention-days: 7
 
   # each .deb installed with apt in a clean Debian or Ubuntu, then the smoke
-  # test and, on amd64, the desktop app on Xvfb; Debian 12 must refuse the
-  # arm64 build, whose Polars native needs glibc 2.39
+  # test and, on amd64, the desktop app on Xvfb
   deb:
     name: deb (${{ matrix.image }}, ${{ matrix.artifact }})
     needs: linux
@@ -132,9 +130,10 @@ jobs:
           - { image: "debian:13", runner: ubuntu-latest, artifact: linux-x64 }
           - { image: "ubuntu:22.04", runner: ubuntu-latest, artifact: linux-x64 }
           - { image: "ubuntu:24.04", runner: ubuntu-latest, artifact: linux-x64 }
+          - { image: "debian:12", runner: ubuntu-24.04-arm, artifact: linux-arm64 }
           - { image: "debian:13", runner: ubuntu-24.04-arm, artifact: linux-arm64 }
+          - { image: "ubuntu:22.04", runner: ubuntu-24.04-arm, artifact: linux-arm64 }
           - { image: "ubuntu:24.04", runner: ubuntu-24.04-arm, artifact: linux-arm64 }
-          - { image: "debian:12", runner: ubuntu-24.04-arm, artifact: linux-arm64, expect: --expect-refused }
     runs-on: ${{ matrix.runner }}
     container: ${{ matrix.image }}
     steps:
@@ -143,7 +142,7 @@ jobs:
         with:
           name: ${{ matrix.artifact }}
           path: debs
-      - run: bash installer/deb/test-deb.sh debs ${{ matrix.expect }}
+      - run: bash installer/deb/test-deb.sh debs
 
   windows:
     needs: version
@@ -457,9 +456,9 @@ jobs:
           AMD) or `acrux-cli-…-linux-arm64.tar.gz` (64-bit ARM) and put the
           `acrux-cli` folder on your `PATH` (the `acrux` link inside starts it); no
           .NET needed. The x64 build needs a CPU with AVX2 (Intel since 2013, AMD
-          since 2015; some Celeron and Pentium models lack it). The arm64 build
-          needs glibc 2.39 or newer: Ubuntu 24.04, Debian 13, Fedora 40 and later;
-          not Debian 12, Raspberry Pi OS Bookworm or Ubuntu 22.04.
+          since 2015; some Celeron and Pentium models lack it). Both Linux builds
+          need glibc 2.28 or newer; they are tested on Debian 12 and 13 and on
+          Ubuntu 22.04 and 24.04.
 
           Check a download against `SHA256SUMS`: `sha256sum -c SHA256SUMS
           --ignore-missing` on Linux, `Get-FileHash <file>` on Windows.

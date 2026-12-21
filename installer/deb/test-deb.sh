@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
 # Installs the .deb files of a folder with apt, as root in a clean Debian or
 # Ubuntu (a container), and checks them: the smoke test through /usr/bin/acrux
-# and, on amd64, the desktop app opening a parquet on Xvfb. With
-# --expect-refused, apt must turn the command line down instead (the arm64
-# build on a glibc older than 2.39).
+# and, on amd64, the desktop app opening a parquet on Xvfb.
 #
-#   installer/deb/test-deb.sh <folder with the .deb files> [--expect-refused]
+#   installer/deb/test-deb.sh <folder with the .deb files>
 #
 # CI runs it in each container of the "deb" job; locally:
 #   podman run --rm -v .:/repo:ro,Z -v <debs>:/debs:ro,Z debian:13 /repo/installer/deb/test-deb.sh /debs
@@ -25,16 +23,6 @@ extra=(sqlite3 tzdata diffutils)
 [[ $arch == amd64 ]] && extra+=(xvfb procps)   # procps: pgrep, missing from Debian's images
 
 apt-get update -qq > /dev/null
-if [[ ${2:-} == --expect-refused ]]; then
-    # without -qq: it hides the line that says why apt refused
-    if apt-get install -y "${packages[@]}" > /tmp/apt.log 2>&1; then
-        echo "$PRETTY_NAME $arch: apt installed acrux, which should have been refused" >&2
-        exit 1
-    fi
-    grep -E 'Depends: libc6' /tmp/apt.log || { cat /tmp/apt.log; exit 1; }
-    echo "$PRETTY_NAME $arch: refused, as expected"
-    exit 0
-fi
 
 apt-get install -y -qq "${packages[@]}" "${extra[@]}" > /tmp/apt.log 2>&1 || { cat /tmp/apt.log; exit 1; }
 echo "$PRETTY_NAME $arch: $(acrux version), $(dpkg-query -W -f '${Package} ' acrux acrux-desktop 2>/dev/null)"

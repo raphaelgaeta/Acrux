@@ -3,8 +3,7 @@
 # compiling again: .copr/Makefile downloads them for the release tag and
 # passes the version (rpmbuild --define "acrux_version 0.3.1").
 #
-# acrux          the command line, x86_64 and aarch64 (Polars' arm64 native
-#                needs glibc 2.39, which every Fedora since 40 has)
+# acrux          the command line, x86_64 and aarch64
 # acrux-desktop  the desktop app, x86_64 only, like the release
 #
 # Both are self-contained: they carry their own .NET runtime, so they don't
