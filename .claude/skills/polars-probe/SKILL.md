@@ -1,11 +1,11 @@
 ---
 name: polars-probe
-description: Validate Polars.NET 1.2.0 APIs in an isolated console before wiring them into the app, after looking them up (grep, never a full read) in the author's llms-full.txt. Use when adding any new Polars/Arrow call (expressions, IO, casts) or when the XML docs are ambiguous or silent about an API.
+description: Validate Polars.NET 1.2.1 APIs in an isolated console before wiring them into the app, after looking them up (grep, never a full read) in the author's llms-full.txt. Use when adding any new Polars/Arrow call (expressions, IO, casts) or when the XML docs are ambiguous or silent about an API.
 ---
 
 # Polars API Probe
 
-O XML doc do Polars.NET (0.4.0 a 1.2.0) é incompleto (membros estáticos
+O XML doc do Polars.NET (0.4.0 a 1.2.1) é incompleto (membros estáticos
 ausentes) e APIs já crasharam nativamente (`DataFrame.FromArrow` na 0.4.0).
 Nunca ligue uma API nova direto no app WinForms — valide antes num console
 isolado, porque um crash nativo derruba o processo sem stack .NET
@@ -40,7 +40,7 @@ escreve; o probe diz se funciona e quanto custa.
 1. **Descoberta estática** — procure a assinatura no XML doc do pacote:
    ```bash
    grep -o 'M:Polars.CSharp.<Tipo>.<Metodo>[^"(]*' \
-     ~/.nuget/packages/polars.net*/1.2.0/lib/net8.0/*.xml | sort -u
+     ~/.nuget/packages/polars.net*/1.2.1/lib/net8.0/*.xml | sort -u
    ```
    (O XML principal mudou de pacote: na 0.6.0 era o do `Polars.NET.Core`,
    da 1.0.1 em diante é o `Polars.CSharp.xml` do `polars.net` — o glob acha os dois.
@@ -60,9 +60,9 @@ escreve; o probe diz se funciona e quanto custa.
      </PropertyGroup>
      <ItemGroup>
        <PackageReference Include="Apache.Arrow" Version="23.0.0" />
-       <PackageReference Include="Polars.NET" Version="1.2.0" />
+       <PackageReference Include="Polars.NET" Version="1.2.1" />
        <!-- o nativo do sistema onde o probe roda: linux-x64 no laptop -->
-       <PackageReference Include="Polars.NET.Native.linux-x64" Version="1.2.0" />
+       <PackageReference Include="Polars.NET.Native.linux-x64" Version="1.2.1" />
      </ItemGroup>
    </Project>
    ```
@@ -114,7 +114,7 @@ escreve; o probe diz se funciona e quanto custa.
 - ✓ `ScanCsv(path, separator:, decimalComma:, tryParseDates:)` + `SinkParquet`
   convertem CSV→parquet em streaming; vírgula decimal e datas validadas.
 - `DataType.String/Int64/...` existem como estáticos, fora do XML doc (ainda
-  na 1.2.0) e fora do `llms-full.txt`.
+  na 1.2.1) e fora do `llms-full.txt`.
 - `Collect(Engine)`: enum `[Auto, InMemory, Streaming, Gpu]`. Na 1.2.0, o
   `Auto` é o motor de streaming, e o `Gpu` lança `NotSupportedException` (até
   a 1.1.0 caía para a CPU em silêncio). `Streaming` venceu o bench de groupby
