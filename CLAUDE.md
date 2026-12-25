@@ -1895,9 +1895,10 @@ o `Describe` lê a mensagem na cultura invariante.
   branco, `Resolved plan until failure:` e o plano, que pode listar todas as
   colunas selecionadas (visto no terminal C#, 2026-11-10). O
   `PolarsErrors.Brief` corta nesse marcador, e o app e o CLI mostram só a
-  mensagem. Formato conferido na 1.0.1 com `select`, `filter` e `group_by`
-  de coluna inexistente e com texto + número. Erro sem plano (um `Cast`
-  impossível, por exemplo) sai igual.
+  mensagem. Formato conferido na 1.0.1 e na 1.2.1 com `select`, `filter` e
+  `group_by` de coluna inexistente e com texto + número. Erro sem plano (um
+  `Cast` impossível, por exemplo) sai igual, em várias linhas (na 1.2.1, com
+  "This error occurred in the following expression:" e a expressão).
 - **Na 1.0.1, `QuoteStyle.Necessary` e `Always` estavam trocados** (probe,
   2026-12-06, no `SinkCsv` e no `WriteCsv`): o `Necessary` punha aspas em todo
   campo, e um nulo saía `""`, que o Polars, o Acrux incluído, lê de volta
@@ -1915,11 +1916,15 @@ o `Describe` lê a mensagem na cultura invariante.
   `infer_schema_length`, `schema_overrides`, `null_values`, que o Acrux não
   tem) entre a primeira linha e o erro do próprio leitor, e repetia o valor
   três vezes: numa linha lida como um campo só, ~300 caracteres cada (arquivo
-  de um usuário, 2026-12). O `PolarsErrors.Brief` deixa a primeira linha e o
-  erro do leitor, numa linha, com os trechos entre crases cortados em 60
-  caracteres e as quebras dentro deles como `↵`. O leitor gerenciado da 1.2.0
-  dá uma linha só, que começa pelo caminho lido ("…/arquivo.csv: Row 2 (line
-  3): field 1 has text after its closing quote …"), sem as dicas e sem o
+  de um usuário, 2026-12). Até a 1.1.0, o `PolarsErrors.Brief` deixava a
+  primeira linha e o erro do leitor, numa linha, com os trechos entre crases
+  cortados em 60 caracteres (o `CsvBrief`, que saiu em 2026-12-25: na 1.2.1, o
+  nativo não exporta leitura de CSV, e o Polars.NET não chama nenhuma; o
+  `ScanCsv` entra pelo plugin de leitura do leitor gerenciado, e o texto das
+  dicas, que ficou compilado no nativo, não é alcançável). O leitor
+  gerenciado da 1.2.0 dá uma linha só, que começa pelo caminho lido
+  ("…/arquivo.csv: Row 2 (line 3): field 1 has text after its closing quote
+  …"), sem as dicas e sem o
   ruído no stderr; o `CsvSource.Write` tira o caminho, que pode ser o da cópia
   em UTF-8, e acrescenta o separador usado ("Reading as CSV separated by ';':
   …"). Uma `CsvFormatException` não dispara a nova tentativa com 1M linhas,
