@@ -153,10 +153,10 @@ não acha projeto ("Couldn't find a project to run") e o `publish` falha com
 **NETSDK1099**, porque tenta aplicar single-file também no Acrux.Core, que é
 biblioteca.
 
-Pacotes: Polars.NET 1.2.0 (+ Native.win-x64/linux-x64/linux-arm64; o LINQ, que o
+Pacotes: Polars.NET 1.2.1 (+ Native.win-x64/linux-x64/linux-arm64; o LINQ, que o
 Acrux não usa, entrou no `Polars.NET.Core`, e o pacote `Polars.NET.Linq` acabou),
 que traz os leitores gerenciados do autor (`Kaminari.Seseragi.Files` e outros três
-`Kaminari.*`), Apache.Arrow 23 (a 1.2.0 exige Arrow ≥ 23.0.0 — não fazer downgrade),
+`Kaminari.*`), Apache.Arrow 23 (desde a 1.2.0, exige Arrow ≥ 23.0.0 — não fazer downgrade),
 Microsoft.CodeAnalysis.CSharp.Scripting (terminal C#), Microsoft.Data.Sqlite
 (leitura de SQLite; traz o `e_sqlite3` nativo), Avalonia 12.1.6 (+ Desktop,
 Themes.Fluent) e Tmds.DBus.Protocol 0.94.1 (o cliente de D-Bus do próprio
@@ -1637,7 +1637,7 @@ o `Describe` lê a mensagem na cultura invariante.
   `Tail`, `Unpivot` e `GroupBy` deram a mesma ordem em todas, nas duas
   versões.
 
-### Polars.NET 1.2.0 (0.4.0 → 0.6.0 em 2026-07, por probe; → 1.0.1 em 2026-11-08; → 1.2.0 em 2026-12-21)
+### Polars.NET 1.2.1 (0.4.0 → 0.6.0 em 2026-07, por probe; → 1.0.1 em 2026-11-08; → 1.2.0 em 2026-12-21; → 1.2.1 em 2026-12-25)
 - **No Windows, o nativo do Polars exigia o runtime do Visual C++** (até a
   1.1.0). O `native_shim.dll` importava `VCRUNTIME140.dll` (a 0.6.0 também o
   `_1`), que vem do Visual C++ Redistributable e **não existe num Windows
@@ -1693,10 +1693,21 @@ o `Describe` lê a mensagem na cultura invariante.
   (108 MB), `rows` 0,36 → 0,83 s, `values` 0,38 → 0,62 s, `convert` para
   parquet 0,36 → 0,64 s, com a memória igual ou menor; boa parte é o leitor
   gerenciado aquecendo a cada processo (~0,25 s no 1º `Schema`), e o resto é
-  a inferência (ver "Inferência de schema do CSV"). O `convert --where` para
+  a inferência (ver "Inferência de schema do CSV"), que a 1.2.1 corrigiu
+  (abaixo). O `convert --where` para
   CSV, 0,66 → 0,92 s e 442 → 202 MB. O CLI publicado ficou ~23 MB menor (o
   nativo sem o CSV e o Excel). As armadilhas da 1.0.1 que a 1.2.0 corrigiu
   ficaram descritas no passado, cada uma com a versão.
+- **A troca 1.2.0 → 1.2.1 só mexe no código gerenciado** (2026-12-25): os
+  nativos são idênticos byte a byte, e a API do `Polars.CSharp` também (o XML
+  doc tem os mesmos membros). Ela corrige a inferência de tipos do CSV, que
+  crescia com o quadrado das linhas. No CLI, mediana de 3, contra a 1.2.0 e a
+  1.0.1 (o v0.4.1): a nova tentativa (um tipo errado na linha 200 mil, 4 MB)
+  4,93 s → 0,53 s (1.0.1: 0,30 s); no CSV de 2M linhas, `rows` 0,64 → 0,51 s,
+  `values` 0,65 → 0,54 s, `convert` para parquet 0,63 → 0,50 s (1.0.1: 0,35 a
+  0,39 s), a memória igual. Saídas idênticas nas três versões, fora o ruído
+  que a 1.0.1 imprimia no stderr. O que ainda separa a 1.2.1 da 1.0.1 é o
+  leitor gerenciado começando a cada processo.
 - `PolarsSchema.ToDictionary()` **foi removido** → `ToFrozenDictionary()` para
   buscar por nome; **para listar colunas na ordem do arquivo, `ToList()`**
   (ver abaixo).
@@ -1758,10 +1769,16 @@ o `Describe` lê a mensagem na cultura invariante.
   o `inferSchemaLength: null` ficava nas 100 linhas (ErrorLSC/Polars.NET #36);
   na 1.2.0, `null` ou um valor acima de 16.777.216 inferem do arquivo todo,
   lido para a memória. Estratégia do app (`CsvSource.Write`): amostra de 10k
-  e, só numa `CsvValueException`, nova tentativa com 1M. **A inferência
-  gerenciada é lenta** (probe no CSV de 2M linhas, 108 MB, aquecido): 10k
-  linhas em 59 ms (5 ms na 1.0.1), 100k em 1,3 s (55 ms), 1M em 13,8 s
-  (0,57 s); a nova tentativa ficou ~25 vezes mais cara. `decimalComma` errado
+  e, só numa `CsvValueException`, nova tentativa com 1M. **Na 1.2.0, a
+  inferência gerenciada era lenta**, porque contava o número da linha de cada
+  linha da amostra, e o custo crescia com o quadrado delas; a 1.2.1 só o conta
+  quando uma linha falha, e infere em várias threads (`nThreads`). Probe no
+  CSV de 2M linhas (108 MB, aquecido, `ScanCsv` como o `CsvSource` o chama,
+  mediana de 3): 10k linhas em 65 ms na 1.2.0 e 22 ms na 1.2.1, 100k em
+  1,5 s e 169 ms, 1M em 15,3 s e 40 ms, o arquivo todo (`null`) em 29,9 s e
+  44 ms, com os mesmos tipos (a 1.0.1 levava 5 ms, 55 ms e 0,57 s; as threads
+  só entram com amostras grandes, por isso 100k leva mais que 1M). A
+  memória de inferir do arquivo todo não foi medida. `decimalComma` errado
   NÃO dá erro — a coluna vira string silenciosamente; por isso a convenção
   decimal é farejada nos dados e, na nova tentativa, o `Value` da exceção
   pode invertê-la.
