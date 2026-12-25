@@ -56,6 +56,6 @@
     <PolarsNativeRid Condition="'$(PolarsNativeRid)' == '' And $([MSBuild]::IsOSPlatform('OSX'))">osx-$(PolarsNativeArch)</PolarsNativeRid>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Polars.NET.Native.$(PolarsNativeRid)" Version="1.2.0" />
+    <PackageReference Include="Polars.NET.Native.$(PolarsNativeRid)" Version="1.2.1" />
   </ItemGroup>
 </Project>
